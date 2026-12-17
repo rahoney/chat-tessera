@@ -1,0 +1,17 @@
+.env
+__pycache__/
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+backend/chat.db
+node_modules/
+frontend/dist/
+workspace/
+backend/tests/
+TEMP/
+gpt.py
+frontend/src/**/*.test.ts
+frontend/eslint.config.js
+frontend/.prettierrc
+backend/pyproject.toml

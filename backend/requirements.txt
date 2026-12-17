@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+openai
+python-dotenv
+python-multipart
+ddgs
+pypdf
+beautifulsoup4
+types-beautifulsoup4
+pytest
+httpx
+mypy
+ruff
+bandit
