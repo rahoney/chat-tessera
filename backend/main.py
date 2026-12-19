@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +24,7 @@ import settings
 import tools
 import workspace as ws
 
+NEW_TITLE = "새 대화"
 _MENTION_RE = re.compile(r"(?:^|[\s(\"'`])@?([A-Za-z0-9가-힣_.\-/]+\.[A-Za-z0-9]{1,12})")
 
 
@@ -46,12 +47,14 @@ app.add_middleware(
 class NewConversation(BaseModel):
     model: str = llm.DEFAULT_MODEL
     effort: str = llm.DEFAULT_EFFORT
+    group_id: str | None = None
 
 
 class PatchConversation(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str | None = None
     effort: str | None = None
+    group_id: str | None = None  # null (when present) takes the conversation out of its group
 
 
 class ChatRequest(BaseModel):
@@ -59,6 +62,43 @@ class ChatRequest(BaseModel):
     model: str | None = None
     effort: str | None = None
     attachments: list[str] = Field(default_factory=list, max_length=20)
+    # edit / regenerate: replace this question and everything after it
+    replace_from: int | None = None
+    keep_copy: bool = False
+
+
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=2_000_000)
+    events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TempChatRequest(BaseModel):
+    """A chat that is never written to the database: the browser sends the history along."""
+
+    content: str = Field(min_length=1, max_length=100_000)
+    model: str
+    effort: str
+    attachments: list[str] = Field(default_factory=list, max_length=20)
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=2000)
+
+
+class ImportRequest(BaseModel):
+    model: str
+    effort: str
+    messages: list[HistoryMessage] = Field(min_length=1, max_length=2000)
+
+
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    color: int = Field(default=0, ge=0, le=5)
+    instructions: str = Field(default="", max_length=4000)
+    conversation_ids: list[str] = Field(default_factory=list)  # only used when creating
+
+
+def _check_group(group_id: str | None) -> None:
+    if group_id is not None and db.get_group(group_id) is None:
+        raise HTTPException(404, "group not found")
 
 
 def _validate(model: str | None, effort: str | None) -> None:
@@ -219,7 +259,43 @@ def list_conversations() -> list[dict[str, Any]]:
 @app.post("/api/conversations", status_code=201)
 def create_conversation(body: NewConversation) -> dict[str, Any]:
     _validate(body.model, body.effort)
-    return db.create_conversation(body.model, body.effort)
+    _check_group(body.group_id)
+    return db.create_conversation(body.model, body.effort, group_id=body.group_id)
+
+
+@app.post("/api/conversations/import", status_code=201)
+def import_conversation(body: ImportRequest) -> dict[str, Any]:
+    """Keep a temporary chat after all."""
+    _validate(body.model, body.effort)
+    conv = db.create_conversation(body.model, body.effort, _title(body.messages[0].content))
+    for m in body.messages:
+        db.add_message(conv["id"], m.role, m.content, events=m.events)
+    return conv
+
+
+@app.get("/api/groups")
+def list_groups() -> list[dict[str, Any]]:
+    return db.list_groups()
+
+
+@app.post("/api/groups", status_code=201)
+def create_group(body: GroupIn) -> dict[str, Any]:
+    return db.create_group(body.name, body.color, body.instructions, body.conversation_ids)
+
+
+@app.put("/api/groups/{group_id}")
+def update_group(group_id: str, body: GroupIn) -> dict[str, Any]:
+    _check_group(group_id)
+    group = db.update_group(group_id, body.name, body.color, body.instructions)
+    if group is None:
+        raise HTTPException(404, "group not found")
+    return group
+
+
+@app.delete("/api/groups/{group_id}", status_code=204)
+def delete_group(group_id: str) -> None:
+    if not db.delete_group(group_id):
+        raise HTTPException(404, "group not found")
 
 
 @app.get("/api/conversations/{conv_id}")
@@ -232,7 +308,10 @@ def get_conversation(conv_id: str) -> dict[str, Any]:
 def patch_conversation(conv_id: str, body: PatchConversation) -> dict[str, Any]:
     _require(conv_id)
     _validate(body.model, body.effort)
-    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "group_id" in body.model_fields_set:
+        _check_group(body.group_id)
+        db.set_group(conv_id, body.group_id)
+    fields = {k: v for k, v in body.model_dump(exclude={"group_id"}).items() if v is not None}
     updated = db.update_conversation(conv_id, **fields)
     if updated is None:
         raise HTTPException(404, "conversation not found")
@@ -249,36 +328,40 @@ def _sse(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@app.post("/api/conversations/{conv_id}/chat")
-async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
-    conv = _require(conv_id)
-    _validate(body.model, body.effort)
-    model_id = body.model or conv["model"]
-    effort = body.effort or conv["effort"]
+def _title(content: str) -> str:
+    return " ".join(content.split())[:30] or NEW_TITLE
+
+
+def _spec_or_400(model_id: str) -> llm.ModelSpec:
     spec = llm.get_spec(model_id)
     if spec is None:
         raise HTTPException(400, f"unknown model: {model_id}")
     if not llm.model_available(spec):
         raise HTTPException(400, f"{spec.key_env} is not configured (설정 메뉴에서 입력하세요)")
+    return spec
 
-    explicit_att, referenced, images = _resolve_mentions(body.content, body.attachments)
 
-    is_first = not db.get_messages(conv_id)
-    user_events = [{"type": "attachment", "path": p} for p in explicit_att]
-    db.add_message(conv_id, "user", body.content, events=user_events)
-    updates: dict[str, str] = {"model": model_id, "effort": effort}
-    if is_first:
-        title = " ".join(body.content.split())[:30]
-        updates["title"] = title or "새 대화"
-    db.update_conversation(conv_id, **updates)
-    history = [{"role": m["role"], "content": m["content"]} for m in db.get_messages(conv_id)]
+def _history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the model sees: answers that failed before any text are left out."""
+    return [{"role": m["role"], "content": m["content"]} for m in messages if m["content"]]
+
+
+def _stream(
+    run: AsyncIterator[llm.Event],
+    save: Callable[[str, list[dict[str, Any]]], object] | None,
+    first: dict[str, Any] | None = None,
+) -> StreamingResponse:
+    """Send agent events as SSE; ``save`` gets the answer, also when it was stopped or failed."""
 
     async def event_stream() -> AsyncIterator[str]:
         parts: list[str] = []
         events: list[dict[str, Any]] = []
         tool_idx: dict[str, int] = {}
+        ended = False
         try:
-            async for ev in llm.run_agent(spec, effort, history, referenced, images):
+            if first:
+                yield _sse(first)
+            async for ev in run:
                 etype = ev["type"]
                 if etype == "delta":
                     parts.append(ev["text"])
@@ -303,21 +386,79 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
                     entry = {k: v for k, v in ev.items() if k != "type"}
                     events.append({"type": "metrics", **entry})
                     yield _sse({"metrics": entry})
+            ended = True
             yield _sse({"done": True})
         except Exception as exc:  # noqa: BLE001 - surface provider errors to the UI
-            yield _sse({"error": f"{type(exc).__name__}: {exc}"})
+            ended = True
+            message = f"{type(exc).__name__}: {exc}"
+            events.append({"type": "error", "text": message})
+            yield _sse({"error": message})
         finally:
             for item in events:
                 if item.get("type") == "tool" and item.get("status") == "running":
                     item["status"] = "stopped"
-            if parts or events:
-                db.add_message(conv_id, "assistant", "".join(parts), events=events)
+            if not ended:
+                events.append({"type": "stopped"})
+            if save and (parts or events):
+                save("".join(parts), events)
 
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/api/conversations/{conv_id}/chat")
+async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
+    conv = _require(conv_id)
+    _validate(body.model, body.effort)
+    model_id = body.model or conv["model"]
+    effort = body.effort or conv["effort"]
+    spec = _spec_or_400(model_id)
+    explicit_att, referenced, images = _resolve_mentions(body.content, body.attachments)
+
+    before = db.get_messages(conv_id)
+    auto_titles = {NEW_TITLE}
+    if before:
+        auto_titles.add(_title(before[0]["content"]))
+    kept = before
+    if body.replace_from is not None:
+        target = next((m for m in before if m["id"] == body.replace_from), None)
+        if target is None or target["role"] != "user":
+            raise HTTPException(404, "message not found")
+        if body.keep_copy:
+            db.copy_conversation(conv_id, f"{conv['title']} (수정 전)"[:200])
+        db.delete_messages_from(conv_id, body.replace_from)
+        kept = [m for m in before if m["id"] < body.replace_from]
+
+    user_events = [{"type": "attachment", "path": p} for p in explicit_att]
+    user_id = db.add_message(conv_id, "user", body.content, events=user_events)
+    updates: dict[str, str] = {"model": model_id, "effort": effort}
+    if not kept and conv["title"] in auto_titles:  # never replace a name the user chose
+        updates["title"] = _title(body.content)
+    db.update_conversation(conv_id, **updates)
+
+    group = db.get_group(conv["group_id"]) if conv["group_id"] else None
+    extra = {"instructions": group["instructions"]} if group and group["instructions"] else {}
+    history = _history(db.get_messages(conv_id))
+
+    def save(text: str, events: list[dict[str, Any]]) -> None:
+        if db.get_conversation(conv_id):  # may have been deleted while answering
+            db.add_message(conv_id, "assistant", text, events=events)
+
+    run = llm.run_agent(spec, effort, history, referenced, images, **extra)
+    return _stream(run, save, {"user_id": user_id})
+
+
+@app.post("/api/temp-chat")
+async def temp_chat(body: TempChatRequest) -> StreamingResponse:
+    _validate(body.model, body.effort)
+    spec = _spec_or_400(body.model)
+    _, referenced, images = _resolve_mentions(body.content, body.attachments)
+    history = _history([m.model_dump() for m in body.history])
+    history.append({"role": "user", "content": body.content})
+    return _stream(llm.run_agent(spec, body.effort, history, referenced, images), None)
 
 
 # ---- workspace files API ----------------------------------------------------

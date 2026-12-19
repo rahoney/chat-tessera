@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS providers (
     models TEXT NOT NULL,
     position INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color INTEGER NOT NULL DEFAULT 0,
+    instructions TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
 """
 
@@ -60,20 +67,25 @@ def init_db() -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()}
         if "events" not in cols:
             conn.execute("ALTER TABLE messages ADD COLUMN events TEXT NOT NULL DEFAULT '[]'")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
+        if "group_id" not in cols:
+            conn.execute("ALTER TABLE conversations ADD COLUMN group_id TEXT")
 
 
 def _row(row: sqlite3.Row | None) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def create_conversation(model: str, effort: str, title: str = "새 대화") -> dict[str, Any]:
+def create_conversation(
+    model: str, effort: str, title: str = "새 대화", group_id: str | None = None
+) -> dict[str, Any]:
     now = time.time()
     conv_id = uuid.uuid4().hex
     with connect() as conn:
         conn.execute(
-            "INSERT INTO conversations (id, title, model, effort, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (conv_id, title, model, effort, now, now),
+            "INSERT INTO conversations (id, title, model, effort, created_at, updated_at, group_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (conv_id, title, model, effort, now, now, group_id),
         )
     conv = get_conversation(conv_id)
     if conv is None:
@@ -115,16 +127,102 @@ def add_message(
     role: str,
     content: str,
     events: list[dict[str, Any]] | None = None,
-) -> None:
+) -> int:
     now = time.time()
     raw_events = json.dumps(events or [], ensure_ascii=False)
     with connect() as conn:
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO messages (conversation_id, role, content, events, created_at)"
             " VALUES (?, ?, ?, ?, ?)",
             (conv_id, role, content, raw_events, now),
         )
         conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+    return int(cur.lastrowid or 0)
+
+
+def delete_messages_from(conv_id: str, message_id: int) -> None:
+    """Drop ``message_id`` and everything after it (used when a question is edited)."""
+    with connect() as conn:
+        conn.execute(
+            "DELETE FROM messages WHERE conversation_id = ? AND id >= ?", (conv_id, message_id)
+        )
+
+
+def copy_conversation(conv_id: str, title: str) -> str:
+    """Duplicate a conversation with its messages; returns the id of the copy."""
+    new_id = uuid.uuid4().hex
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO conversations (id, title, model, effort, created_at, updated_at, group_id)"
+            " SELECT ?, ?, model, effort, created_at, updated_at, group_id"
+            " FROM conversations WHERE id = ?",
+            (new_id, title, conv_id),
+        )
+        conn.execute(
+            "INSERT INTO messages (conversation_id, role, content, events, created_at)"
+            " SELECT ?, role, content, events, created_at"
+            " FROM messages WHERE conversation_id = ? ORDER BY id",
+            (new_id, conv_id),
+        )
+    return new_id
+
+
+def set_group(conv_id: str, group_id: str | None) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE conversations SET group_id = ? WHERE id = ?", (group_id, conv_id))
+
+
+# ---- groups -----------------------------------------------------------------
+
+
+def list_groups() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM chat_groups ORDER BY created_at").fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_group(group_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        return _row(conn.execute("SELECT * FROM chat_groups WHERE id = ?", (group_id,)).fetchone())
+
+
+def create_group(
+    name: str, color: int, instructions: str, conversation_ids: list[str]
+) -> dict[str, Any]:
+    group = {
+        "id": uuid.uuid4().hex,
+        "name": name,
+        "color": color,
+        "instructions": instructions,
+        "created_at": time.time(),
+    }
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO chat_groups (id, name, color, instructions, created_at)"
+            " VALUES (:id, :name, :color, :instructions, :created_at)",
+            group,
+        )
+        conn.executemany(
+            "UPDATE conversations SET group_id = ? WHERE id = ?",
+            [(group["id"], c) for c in conversation_ids],
+        )
+    return group
+
+
+def update_group(group_id: str, name: str, color: int, instructions: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE chat_groups SET name = ?, color = ?, instructions = ? WHERE id = ?",
+            (name, color, instructions, group_id),
+        )
+    return get_group(group_id)
+
+
+def delete_group(group_id: str) -> bool:
+    """Remove the group only; its conversations stay, without a group."""
+    with connect() as conn:
+        conn.execute("UPDATE conversations SET group_id = NULL WHERE group_id = ?", (group_id,))
+        return conn.execute("DELETE FROM chat_groups WHERE id = ?", (group_id,)).rowcount > 0
 
 
 def update_conversation(conv_id: str, **fields: str) -> dict[str, Any] | None:

@@ -166,9 +166,15 @@ NO_VISION_NOTE = (
 
 
 def build_system_prompt(
-    attached: list[str], *, vision_unsupported: bool = False, tools_unsupported: bool = False
+    attached: list[str],
+    *,
+    vision_unsupported: bool = False,
+    tools_unsupported: bool = False,
+    instructions: str = "",
 ) -> str:
     parts = [BASE_PROMPT]
+    if instructions:
+        parts.append(f"Instructions the user set for this group of chats:\n{instructions}")
     try:
         entries = ws.list_dir(ws.root())
     except ws.WorkspaceError:
@@ -669,6 +675,7 @@ async def run_agent(
     history: list[dict[str, Any]],
     attached: list[str],
     image_paths: list[str] | None = None,
+    instructions: str = "",
 ) -> AsyncIterator[Event]:
     """Run the tool-using agent loop, yielding delta/tool/file events."""
     imgs = image_paths or []
@@ -686,6 +693,7 @@ async def run_agent(
         attached,
         vision_unsupported=bool(imgs) and not vision,
         tools_unsupported=spec.flexible and "tools" not in features,
+        instructions=instructions,
     )
     urls = image_data_urls(imgs) if vision else []
     metrics = RunMetrics()
