@@ -1,339 +1,243 @@
+import { ArrowDown, ChevronRight, MessageSquareDashed, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api";
-import { filterPaths, findActiveMention, insertMention } from "../lib/mentions";
-import { groupModels } from "../lib/models";
-import type { Message, Meta, UploadedFile } from "../types";
-import { AttachmentsBar } from "./Attachments";
-import { MessageView } from "./MessageView";
-import { PathPicker } from "./PathPicker";
+import { toTurns } from "../lib/turns";
+import type { Group, Message } from "../types";
+import { Composer, type ComposerProps } from "./Composer";
+import { ToastView } from "./Feedback";
+import { GroupIcon } from "./icons";
+import { TurnView } from "./TurnView";
+import { Button, IconButton } from "./ui/button";
+
+const IDEAS = [
+  "일주일 장보기 목록을 CSV 파일로 만들어 줘",
+  "강릉 1박 2일 일정을 차 없이 짜 줘",
+  "휴대전화 번호를 찾는 파이썬 정규식을 만들어 줘",
+];
 
 export function ChatView({
+  session,
+  title,
+  group,
+  temp,
+  ready,
+  loading,
   messages,
-  streaming,
-  error,
-  meta,
-  model,
-  effort,
-  fileRefreshKey,
-  onModel,
-  onEffort,
-  onRefreshModels,
-  onSend,
-  onStop,
-  onFilesUploaded,
   activeArtifact,
-  activeWorkspacePath,
+  activePath,
   onOpenArtifact,
-  onOpenWorkspaceFile,
-}: {
+  onResend,
+  onNew,
+  onTemp,
+  onKeep,
+  onShowSidebar,
+  onEditGroup,
+  onSettings,
+  ...composer
+}: ComposerProps & {
+  /** changes whenever another conversation is shown */
+  session: number;
+  title: string;
+  group: Group | null;
+  temp: boolean;
+  /** at least one model can be used */
+  ready: boolean;
+  loading: boolean;
   messages: Message[];
-  streaming: boolean;
-  error: string | null;
-  meta: Meta;
-  model: string;
-  effort: string;
-  fileRefreshKey: number;
-  onModel: (m: string) => void;
-  onEffort: (e: string) => void;
-  onRefreshModels: () => void;
-  onSend: (text: string, attachments: string[]) => void;
-  onStop: () => void;
-  onFilesUploaded: () => void;
   activeArtifact: { messageIndex: number; artifactIndex: number } | null;
-  activeWorkspacePath: string | null;
+  activePath: string | null;
   onOpenArtifact: (messageIndex: number, artifactIndex: number) => void;
-  onOpenWorkspaceFile: (path: string) => void;
+  onResend: (index: number, text: string) => void;
+  onNew: () => void;
+  onTemp: () => void;
+  onKeep: () => void;
+  onShowSidebar: () => void;
+  onEditGroup: (g: Group) => void;
+  onSettings: (pane: number) => void;
 }) {
-  const [text, setText] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const [attachments, setAttachments] = useState<UploadedFile[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
-  const [pickIdx, setPickIdx] = useState(0);
-
-  const dragDepth = useRef(0);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { streaming, onSend, onStop, onOpenFile } = composer;
+  const turns = useMemo(() => toTurns(messages), [messages]);
+  const empty = turns.length === 0 && !loading;
+  const flowRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const dropRef = useRef<((files: File[]) => void) | null>(null);
   const stick = useRef(true);
+  const lastTop = useRef(0);
+  const [away, setAway] = useState(false);
+  const [dropping, setDropping] = useState(false);
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages, error]);
-
-  useEffect(() => {
-    void api
-      .fileTree()
-      .then((r) => setWorkspaceFiles(r.files))
-      .catch(() => {});
-  }, [fileRefreshKey]);
-
-  const activeMention = useMemo(() => findActiveMention(text, cursor), [text, cursor]);
-  const mentionMatches = useMemo(
-    () => (activeMention ? filterPaths(workspaceFiles, activeMention.query) : []),
-    [activeMention, workspaceFiles],
-  );
-  const safePickIdx = mentionMatches.length ? Math.min(pickIdx, mentionMatches.length - 1) : 0;
-
-  const pickMention = (path: string) => {
-    if (!activeMention) return;
-    const res = insertMention(text, activeMention, path);
-    setText(res.text);
-    setCursor(res.cursor);
-    setPickIdx(0);
-    requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(res.cursor, res.cursor);
-      }
-    });
-  };
-
-  const handleFiles = async (files: FileList | File[]) => {
-    if (!files.length) return;
-    setUploading(true);
-    setUploadError(null);
-    try {
-      const uploaded = await api.upload(files);
-      setAttachments((prev) => [...prev, ...uploaded]);
-      onFilesUploaded();
-    } catch (e) {
-      setUploadError((e as Error).message);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const submit = () => {
-    const value = text.trim();
-    if (!value || streaming || uploading) return;
-    const paths = attachments.map((a) => a.path);
-    setText("");
-    setCursor(0);
-    setAttachments([]);
+  const toEnd = () => {
     stick.current = true;
-    onSend(value, paths);
+    const el = flowRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   };
+  // Follow the answer as it grows, unless the reader has scrolled up.
+  useEffect(() => {
+    toEnd();
+    const inner = innerRef.current;
+    if (!inner) return;
+    const observer = new ResizeObserver(() => stick.current && toEnd());
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [session, empty]);
+
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
   return (
     <main
-      className="chat"
-      onDragEnter={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
+      className={`chat${empty ? " hello" : ""}${temp ? " temp" : ""}${dropping ? " dropping" : ""}`}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!hasFiles(e)) return;
         e.preventDefault();
+        setDropping(true);
       }}
       onDragLeave={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDragging(false);
+        if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null))
+          setDropping(false);
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return;
+        if (!hasFiles(e)) return;
         e.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        void handleFiles(e.dataTransfer.files);
+        setDropping(false);
+        dropRef.current?.(Array.from(e.dataTransfer.files));
       }}
     >
-      {dragging && (
-        <div className="drop-overlay">
-          <div className="drop-card">여기에 파일을 놓으면 workspace/ 에 저장됩니다</div>
+      <header className="top">
+        <span className="only-folded">
+          <IconButton label="대화 목록 열기" onClick={onShowSidebar}>
+            <PanelLeft />
+          </IconButton>
+        </span>
+        <h1 title={title}>{title}</h1>
+        {group && !temp && (
+          <button
+            type="button"
+            className="tag"
+            title={group.instructions ? "공통 지침 적용 중" : "그룹 설정"}
+            onClick={() => onEditGroup(group)}
+          >
+            <GroupIcon color={group.color} />
+            <span className="clipped">
+              {group.name}
+              {group.instructions && " · 지침 적용"}
+            </span>
+          </button>
+        )}
+        <span className="flex-1" />
+        {empty && ready && (
+          <button type="button" className="tag shrink-0" aria-pressed={temp} onClick={onTemp}>
+            <MessageSquareDashed />
+            임시 채팅
+          </button>
+        )}
+        <span className="only-folded">
+          <IconButton label="새 대화" onClick={onNew}>
+            <Plus />
+          </IconButton>
+        </span>
+      </header>
+      {temp && (
+        <div className="temp-note">
+          <span>저장되지 않는 대화입니다. 나가면 되살릴 수 없고, 만든 파일만 남습니다.</span>
+          {!empty && (
+            <Button size="sm" className="!h-8" disabled={streaming} onClick={onKeep}>
+              대화로 저장
+            </Button>
+          )}
         </div>
       )}
 
       <div
-        className="messages"
-        ref={scrollRef}
+        className="flow"
+        ref={flowRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          // Only moving up lets go: a burst of text can outrun this event while following.
+          stick.current = near || (stick.current && el.scrollTop >= lastTop.current);
+          lastTop.current = el.scrollTop;
+          setAway(!stick.current);
         }}
       >
-        <div className="messages-inner">
-          {messages.length === 0 && (
-            <div className="welcome">
-              <h1>무엇을 도와드릴까요?</h1>
-              <p className="muted">
-                웹 검색, <code>workspace/</code> 파일 생성·편집, 드래그앤드롭 첨부,{" "}
-                <code>@파일</code> 지정을 지원합니다.
-              </p>
-            </div>
+        <div ref={innerRef} className={`col ${empty ? "welcome" : "turns"}`}>
+          {empty && ready && (
+            <h2>
+              {temp
+                ? "기록을 남기지 않고 물어보세요"
+                : group
+                  ? `${group.name}에서 새 대화`
+                  : "무엇을 해 볼까요?"}
+            </h2>
           )}
-          {messages.map((m, i) => (
-            <MessageView
-              key={i}
-              message={m}
-              activeArtifact={
-                activeArtifact?.messageIndex === i ? activeArtifact.artifactIndex : null
-              }
-              activeWorkspacePath={activeWorkspacePath}
-              onOpenArtifact={(a) => onOpenArtifact(i, a)}
-              onOpenWorkspaceFile={onOpenWorkspaceFile}
-              pending={streaming && i === messages.length - 1}
-            />
-          ))}
-          {(error || uploadError) && <div className="error">⚠ {error ?? uploadError}</div>}
+          {empty && !ready && (
+            <>
+              <h2>모델을 연결하면 바로 시작할 수 있습니다</h2>
+              <p>API 키를 넣거나, 이 컴퓨터에서 실행 중인 모델을 찾아 연결하세요.</p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Button variant="main" onClick={() => onSettings(0)}>
+                  API 키 넣기
+                </Button>
+                <Button onClick={() => onSettings(1)}>로컬 모델 찾기</Button>
+              </div>
+            </>
+          )}
+          {turns.map((t, i) => {
+            const last = i === turns.length - 1;
+            const answerIndex = t.question ? t.index + 1 : t.index;
+            return (
+              <TurnView
+                key={`${session}-${t.index}`}
+                index={t.index}
+                question={t.question}
+                answer={t.answer}
+                live={streaming && last}
+                last={last}
+                temp={temp}
+                activeArtifact={
+                  activeArtifact?.messageIndex === answerIndex ? activeArtifact.artifactIndex : null
+                }
+                activePath={activePath}
+                onOpenArtifact={onOpenArtifact}
+                onOpenFile={onOpenFile}
+                onResend={onResend}
+                onStop={onStop}
+              />
+            );
+          })}
         </div>
       </div>
 
-      <div className="composer-wrap">
-        <div className="composer">
-          <PathPicker items={mentionMatches} selectedIndex={safePickIdx} onPick={pickMention} />
-          <AttachmentsBar
-            items={attachments}
-            uploading={uploading}
-            onOpen={onOpenWorkspaceFile}
-            onRemove={(p) => setAttachments((prev) => prev.filter((a) => a.path !== p))}
-          />
-          <textarea
-            ref={textareaRef}
-            value={text}
-            rows={1}
-            placeholder="메시지 입력 (@로 파일 선택, 드래그앤드롭 첨부, Enter 전송)"
-            onChange={(e) => {
-              setText(e.target.value);
-              setCursor(e.target.selectionStart ?? e.target.value.length);
-              setPickIdx(0);
-            }}
-            onClick={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
-            onKeyUp={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
-            onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files);
-              if (files.length) {
-                e.preventDefault();
-                void handleFiles(files);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (mentionMatches.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setPickIdx((i) => (i + 1) % mentionMatches.length);
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setPickIdx((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
-                  return;
-                }
-                if (e.key === "Tab" || e.key === "Enter") {
-                  e.preventDefault();
-                  pickMention(mentionMatches[safePickIdx]);
-                  return;
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setCursor(-1);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-          />
-          <div className="composer-bar">
-            <div className="selectors">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  if (e.target.files) void handleFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                className="attach-btn"
-                title="파일 첨부 (workspace/에 저장)"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-              >
-                📎 첨부
-              </button>
-              <label>
-                모델
-                <select
-                  value={model}
-                  onChange={(e) => onModel(e.target.value)}
-                  disabled={streaming}
-                >
-                  {groupModels(meta).map((g) => (
-                    <optgroup key={g.label} label={g.label}>
-                      {g.models.map((m) => (
-                        <option key={m.id} value={m.id} disabled={!m.available}>
-                          {m.label}
-                          {m.available ? "" : " (키 없음 — 설정에서 입력)"}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  {!meta.models.some((m) => m.id === model) && (
-                    <option value={model}>
-                      {model.replace(/^(local|custom:[^:]*):/, "")} (목록에 없음)
-                    </option>
-                  )}
-                </select>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  title={
-                    meta.local.error
-                      ? `로컬 서버 연결 실패: ${meta.local.error}\n클릭하여 목록 새로고침`
-                      : "로컬 모델 목록 새로고침"
-                  }
-                  onClick={onRefreshModels}
-                  disabled={streaming}
-                >
-                  ↻
+      <div className="dock col">
+        {away && !empty && (
+          <button type="button" className="to-end" onClick={toEnd}>
+            <ArrowDown />
+            최신 답변
+          </button>
+        )}
+        <Composer
+          key={session}
+          {...composer}
+          dropRef={dropRef}
+          onSend={(text, files) => {
+            stick.current = true;
+            onSend(text, files);
+          }}
+        />
+        {empty && (
+          <div className="ideas">
+            {ready &&
+              IDEAS.map((idea) => (
+                <button key={idea} type="button" onClick={() => onSend(idea, [])}>
+                  <ChevronRight />
+                  {idea}
                 </button>
-              </label>
-              <label>
-                Effort
-                <select
-                  value={effort}
-                  onChange={(e) => onEffort(e.target.value)}
-                  disabled={streaming}
-                >
-                  {meta.efforts.map((e) => (
-                    <option key={e} value={e}>
-                      {e}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {streaming ? (
-              <button type="button" className="send stop" onClick={onStop}>
-                ■ 중지
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="send"
-                onClick={submit}
-                disabled={!text.trim() || uploading}
-              >
-                전송
-              </button>
-            )}
+              ))}
           </div>
-        </div>
+        )}
+        <ToastView />
       </div>
+      <span role="status" className="sr-only">
+        {streaming ? "답변을 쓰는 중입니다" : ""}
+      </span>
     </main>
   );
 }

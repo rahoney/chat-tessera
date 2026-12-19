@@ -1,4 +1,6 @@
+import { Check, LoaderCircle } from "lucide-react";
 import type { ModelCaps, SecretSetting } from "../types";
+import { Button } from "./ui/button";
 
 export type TestState = { state: "testing" } | { state: "ok" | "bad"; text: string };
 
@@ -6,14 +8,15 @@ export function TestStatus({ result }: { result: TestState | undefined }) {
   if (!result) return null;
   if (result.state === "testing") {
     return (
-      <span className="test-status" role="status">
-        <span className="spinner" /> 확인 중…
+      <span className="state" role="status">
+        <LoaderCircle className="animate-spin" /> 확인하는 중
       </span>
     );
   }
   return (
-    <span className={`test-status ${result.state}`} role="status">
-      {result.state === "ok" ? "✓ 연결됨" : "✕ 실패"} · {result.text}
+    <span className={`state ${result.state}`} role="status">
+      {result.state === "ok" && <Check aria-hidden />}
+      {result.state === "ok" ? "연결됨" : "실패"} · {result.text}
     </span>
   );
 }
@@ -38,6 +41,7 @@ export function KeyInput({
   return (
     <div className="set-input">
       <input
+        className="field"
         type="password"
         aria-label={label}
         autoComplete="off"
@@ -54,9 +58,9 @@ export function KeyInput({
         onChange={(e) => onChange(e.target.value)}
       />
       {configured && (
-        <button type="button" className="set-link" onClick={() => onClear(!cleared)}>
+        <Button variant={cleared ? "ghost" : "bad"} size="sm" onClick={() => onClear(!cleared)}>
           {cleared ? "삭제 취소" : "키 삭제"}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -81,7 +85,7 @@ export function SecretField({
 }) {
   return (
     <div className="set-row">
-      {label && <span className="set-label">{label}</span>}
+      {label && <span>{label}</span>}
       <KeyInput
         label={item.label}
         configured={item.configured}
@@ -97,7 +101,7 @@ export function SecretField({
 
 const CAPS: { key: "tools" | "reasoning" | "vision"; label: string }[] = [
   { key: "tools", label: "도구" },
-  { key: "reasoning", label: "effort" },
+  { key: "reasoning", label: "생각 깊이" },
   { key: "vision", label: "이미지" },
 ];
 
@@ -106,11 +110,11 @@ export function CapBadges({ model }: { model: ModelCaps }) {
     return <span className="muted">지원 기능은 첫 사용 때 자동 확인</span>;
   }
   return (
-    <span className="caps">
+    <span className="flex gap-2 text-sm">
       {CAPS.map((c) => (
         <span
           key={c.key}
-          className={`cap ${model[c.key] ? "on" : ""}`}
+          className={model[c.key] ? "text-ok" : "text-soft"}
           title={`${c.label} ${model[c.key] ? "지원" : "미지원"}`}
         >
           {model[c.key] ? "✓" : "–"} {c.label}

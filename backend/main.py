@@ -444,7 +444,8 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
     history = _history(db.get_messages(conv_id))
 
     def save(text: str, events: list[dict[str, Any]]) -> None:
-        if db.get_conversation(conv_id):  # may have been deleted while answering
+        # The conversation or this question may have been removed while answering.
+        if any(m["id"] == user_id for m in db.get_messages(conv_id)):
             db.add_message(conv_id, "assistant", text, events=events)
 
     run = llm.run_agent(spec, effort, history, referenced, images, **extra)

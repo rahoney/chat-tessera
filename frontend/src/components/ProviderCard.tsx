@@ -1,6 +1,9 @@
+import { X } from "lucide-react";
 import { useId, useState } from "react";
 import { api } from "../api";
+import { isComposing } from "../lib/utils";
 import { KeyInput, TestStatus, type TestState } from "./SettingsFields";
+import { Button, IconButton } from "./ui/button";
 
 /** Editable copy of a user-added API; `id` is null until it is saved. */
 export interface ProviderDraft {
@@ -62,29 +65,34 @@ export function ProviderCard({
   };
 
   return (
-    <div className="api-card">
-      <div className="api-card-head">
+    <div className="svc">
+      <div className="svc-head">
         <strong>{draft.name || "새 API"}</strong>
         <TestStatus result={result} />
-        <span className="spacer" />
-        <button type="button" className="set-link" onClick={onTest}>
-          테스트
-        </button>
-        <button type="button" className="set-link danger" onClick={onRemove}>
+        <span className="flex-1" />
+        <Button size="sm" onClick={onTest}>
+          확인
+        </Button>
+        <Button variant="bad" size="sm" onClick={onRemove}>
           제거
-        </button>
+        </Button>
       </div>
       <div className="set-pair">
         <label className="set-row">
-          <span className="set-label">이름</span>
+          <span>이름</span>
           <span className="set-input">
-            <input value={draft.name} onChange={(e) => onChange({ name: e.target.value })} />
+            <input
+              className="field"
+              value={draft.name}
+              onChange={(e) => onChange({ name: e.target.value })}
+            />
           </span>
         </label>
         <label className="set-row">
-          <span className="set-label">주소 (Base URL)</span>
+          <span>주소 (Base URL)</span>
           <span className="set-input">
             <input
+              className="field"
               value={draft.base_url}
               spellCheck={false}
               placeholder="https://api.example.com/v1"
@@ -94,7 +102,7 @@ export function ProviderCard({
         </label>
       </div>
       <div className="set-row">
-        <span className="set-label">API Key</span>
+        <span>API Key</span>
         <KeyInput
           label={`${draft.name} API Key`}
           configured={draft.configured}
@@ -106,25 +114,26 @@ export function ProviderCard({
         />
       </div>
       <div className="set-row">
-        <span className="set-label">사용할 모델</span>
+        <span>사용할 모델</span>
         {draft.models.length > 0 && (
           <div className="chips">
             {draft.models.map((m) => (
               <span key={m} className="chip">
                 {m}
-                <button
-                  type="button"
-                  title={`${m} 빼기`}
+                <IconButton
+                  label={`${m} 빼기`}
+                  className="!size-8"
                   onClick={() => onChange({ models: draft.models.filter((x) => x !== m) })}
                 >
-                  ✕
-                </button>
+                  <X />
+                </IconButton>
               </span>
             ))}
           </div>
         )}
         <div className="set-input">
           <input
+            className="field"
             aria-label="모델 이름"
             list={listId}
             value={typed}
@@ -137,7 +146,7 @@ export function ProviderCard({
               else setTyped(v);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !isComposing(e)) {
                 e.preventDefault();
                 addModel(typed);
               }
@@ -150,17 +159,12 @@ export function ProviderCard({
                 <option key={m} value={m} />
               ))}
           </datalist>
-          <button
-            type="button"
-            className="set-link"
-            onClick={() => addModel(typed)}
-            disabled={!typed.trim()}
-          >
+          <Button size="sm" onClick={() => addModel(typed)} disabled={!typed.trim()}>
             추가
-          </button>
-          <button type="button" className="set-link" onClick={() => void loadModels()}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void loadModels()}>
             목록 불러오기
-          </button>
+          </Button>
         </div>
         {listState && <span className="muted">{listState}</span>}
       </div>

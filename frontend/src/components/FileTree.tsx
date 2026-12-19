@@ -1,6 +1,10 @@
+import { CornerLeftUp, Folder, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { kindFromPath } from "../lib/files";
 import type { FileEntry } from "../types";
+import { FileIcon } from "./icons";
+import { IconButton } from "./ui/button";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
@@ -67,38 +71,45 @@ export function FileTree({
   };
 
   return (
-    <div className="file-tree">
-      <div className="file-tree-bar">
-        <button type="button" onClick={up} disabled={cwd === "."} title="상위 폴더">
-          ↑
-        </button>
-        <span className="cwd" title={`workspace/${cwd === "." ? "" : cwd}`}>
-          /{cwd === "." ? "" : cwd}
+    <>
+      <div className="flex items-center gap-1">
+        <IconButton label="상위 폴더" onClick={up} disabled={cwd === "."}>
+          <CornerLeftUp />
+        </IconButton>
+        <span className="clipped text-sm text-soft" title={`workspace/${cwd === "." ? "" : cwd}`}>
+          {cwd === "." ? "작업 파일" : cwd}
         </span>
-        <button type="button" onClick={reload} title="새로고침">
-          ↻
-        </button>
+        <IconButton label="새로고침" onClick={reload}>
+          <RefreshCw />
+        </IconButton>
       </div>
-      {error && <div className="error">{error}</div>}
-      <div className="conv-list">
+      <div className="side-list">
+        {error && <div className="tip error">{error}</div>}
         {entries.map((e) => (
           <button
             key={e.path}
             type="button"
-            className={`file-entry${!e.is_dir && e.path === activePath ? " active" : ""}`}
+            className={`side-row${!e.is_dir && e.path === activePath ? " bg-fill font-semibold" : ""}`}
+            title={e.name}
             onClick={() => (e.is_dir ? setCwd(e.path) : onOpenFile(e.path))}
           >
-            <span className="entry-icon">{e.is_dir ? "📁" : "📄"}</span>
-            <span className="title" title={e.path}>
-              {e.name}
-            </span>
-            {!e.is_dir && <span className="muted">{formatSize(e.size)}</span>}
+            {e.is_dir ? (
+              <Folder aria-hidden className="text-soft" />
+            ) : (
+              <FileIcon kind={kindFromPath(e.path)} className="text-soft" />
+            )}
+            <span className="clipped">{e.name}</span>
+            {!e.is_dir && (
+              <span className="shrink-0 text-[13px] text-soft tabular-nums">
+                {formatSize(e.size)}
+              </span>
+            )}
           </button>
         ))}
-        {loaded && entries.length === 0 && (
-          <div className="muted empty-list">workspace/ 폴더가 비어 있습니다.</div>
+        {loaded && !error && entries.length === 0 && (
+          <div className="tip">아직 파일이 없습니다. 첨부하거나 만들어 달라고 해 보세요.</div>
         )}
       </div>
-    </div>
+    </>
   );
 }

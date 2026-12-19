@@ -1,9 +1,14 @@
+import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, errorMessage } from "../api";
 import { PROVIDER_PRESETS } from "../lib/providerPresets";
 import type { ModelCaps, SettingsData, TestRequest } from "../types";
+import { ask, toast } from "./Feedback";
 import { ProviderCard, type ProviderDraft } from "./ProviderCard";
 import { CapBadges, SecretField, TestStatus, type TestState } from "./SettingsFields";
+import { Button, IconButton } from "./ui/button";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { Menu, MenuContent, MenuItem, MenuLine, MenuTrigger } from "./ui/menu";
 
 const BUILTIN = [
   { target: "openai", title: "OpenAI", keys: ["OPENAI_API_KEY"] },
@@ -18,7 +23,29 @@ type KeyService = (typeof BUILTIN)[number] | (typeof SEARCH)[number];
 
 const CUSTOM = "custom";
 
-export function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+const PANES = [
+  { name: "모델 API", lead: "키는 이 컴퓨터에만 저장됩니다." },
+  {
+    name: "로컬 모델",
+    lead: "Ollama, LM Studio, llama.cpp, vLLM처럼 이 컴퓨터에서 실행하는 모델을 씁니다.",
+  },
+  { name: "웹 검색", lead: "키가 없어도 기본 검색은 동작합니다." },
+];
+
+const draftValues = (drafts: ProviderDraft[]) =>
+  JSON.stringify(
+    drafts.map((d) => [d.id, d.name, d.base_url, d.models, d.apiKey.trim(), d.clearKey]),
+  );
+
+export default function SettingsModal({
+  initialPane,
+  onClose,
+}: {
+  initialPane: number;
+  onClose: () => void;
+}) {
+  const [pane, setPane] = useState(initialPane);
+  const [savedDrafts, setSavedDrafts] = useState("[]");
   const [data, setData] = useState<SettingsData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -51,7 +78,9 @@ export function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSav
         if (cancelled) return;
         setData(s);
         setBaseUrl(s.local.base_url);
-        setDrafts(s.providers.map((p) => ({ ...p, uid: p.id, apiKey: "", clearKey: false })));
+        const loaded = s.providers.map((p) => ({ ...p, uid: p.id, apiKey: "", clearKey: false }));
+        setDrafts(loaded);
+        setSavedDrafts(draftValues(loaded));
         void loadLocalModels(s.local.base_url);
       })
       .catch((e: unknown) => {
@@ -61,14 +90,6 @@ export function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSav
       cancelled = true;
     };
   }, [loadLocalModels]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   /** Forget a result as soon as the values behind it change. */
   const invalidate = (id: string) => {
@@ -231,33 +252,51 @@ export function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSav
           clear_key: d.clearKey,
         })),
       );
-      onSaved();
+      toast("저장했습니다");
       onClose();
     } catch (e) {
-      setSaveError(errorText(e as Error));
+      setSaveError(errorMessage(e));
     } finally {
       setSaving(false);
     }
   };
 
+  const dirty =
+    !!data &&
+    (Object.values(inputs).some((v) => v.trim()) ||
+      cleared.size > 0 ||
+      baseUrl.trim() !== data.local.base_url ||
+      draftValues(drafts) !== savedDrafts);
+  const close = async () => {
+    if (dirty) {
+      const choice = await ask(
+        "저장하지 않은 변경이 있습니다",
+        "지금 닫으면 입력한 내용이 사라집니다.",
+        [
+          { value: "drop", label: "버리기", variant: "bad" },
+          { value: "stay", label: "계속 편집", variant: "line" },
+          { value: "save", label: "저장", variant: "main" },
+        ],
+      );
+      if (choice === "save") return save();
+      if (choice !== "drop") return;
+    }
+    onClose();
+  };
+
   const keyCard = (s: KeyService) => (
-    <div key={s.target} className="api-card">
-      <div className="api-card-head">
+    <div key={s.target} className="svc">
+      <div className="svc-head">
         <strong>{s.title}</strong>
         {results[s.target] ? (
           <TestStatus result={results[s.target]} />
         ) : (
           !s.keys.some(hasValue) && <span className="muted">키 없음</span>
         )}
-        <span className="spacer" />
-        <button
-          type="button"
-          className="set-link"
-          onClick={() => void testService(s)}
-          disabled={!s.keys.some(hasValue)}
-        >
-          테스트
-        </button>
+        <span className="flex-1" />
+        <Button size="sm" onClick={() => void testService(s)} disabled={!s.keys.some(hasValue)}>
+          확인
+        </Button>
       </div>
       {s.keys.map((name) => {
         const item = secret(name);
@@ -269,147 +308,131 @@ export function SettingsModal({ onClose, onSaved }: { onClose: () => void; onSav
   const localKey = secret("LOCAL_API_KEY");
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="설정">
-        <div className="modal-head">
-          <h2>설정</h2>
-          <button type="button" className="icon-btn" onClick={onClose} title="닫기">
-            ✕
+    <Dialog
+      className="settings"
+      onDismiss={() => void close()}
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).focus();
+      }}
+    >
+      <header>
+        <DialogTitle>설정</DialogTitle>
+        <IconButton label="설정 닫기" onClick={() => void close()}>
+          <X />
+        </IconButton>
+      </header>
+      <nav>
+        {PANES.map((p, i) => (
+          <button key={p.name} type="button" aria-current={i === pane} onClick={() => setPane(i)}>
+            {p.name}
           </button>
-        </div>
-
-        <div className="modal-body">
-          {loadError && <div className="error">⚠ {loadError}</div>}
-          {!data && !loadError && <div className="muted">불러오는 중…</div>}
-          {data && (
-            <>
-              <section className="set-section">
-                <h3>API 모델</h3>
-                {BUILTIN.map(keyCard)}
-                {drafts.map((d) => (
-                  <ProviderCard
-                    key={d.uid}
-                    draft={d}
-                    result={results[d.uid]}
-                    onChange={(patch) => updateDraft(d.uid, patch)}
-                    onRemove={() => setDrafts((prev) => prev.filter((x) => x.uid !== d.uid))}
-                    onTest={() => void testDraft(d)}
-                  />
+        ))}
+      </nav>
+      <div className="panes">
+        <p className="muted mt-1.5">{PANES[pane].lead}</p>
+        {loadError && <p className="error mt-2">{loadError}</p>}
+        {!data && !loadError && <p className="muted mt-2">불러오는 중…</p>}
+        {data && pane === 0 && (
+          <>
+            {BUILTIN.map(keyCard)}
+            {drafts.map((d) => (
+              <ProviderCard
+                key={d.uid}
+                draft={d}
+                result={results[d.uid]}
+                onChange={(patch) => updateDraft(d.uid, patch)}
+                onRemove={() => setDrafts((prev) => prev.filter((x) => x.uid !== d.uid))}
+                onTest={() => void testDraft(d)}
+              />
+            ))}
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="ghost" className="mt-3 -ml-3">
+                  <Plus />
+                  다른 API 추가
+                </Button>
+              </MenuTrigger>
+              <MenuContent className="many" onCloseAutoFocus={(e) => e.preventDefault()}>
+                {PROVIDER_PRESETS.map((p) => (
+                  <MenuItem key={p.name} onSelect={() => addDraft(p.name)}>
+                    {p.name}
+                  </MenuItem>
                 ))}
-                <select
-                  className="add-api"
-                  aria-label="다른 API 추가"
-                  value=""
-                  onChange={(e) => addDraft(e.target.value)}
-                >
-                  <option value="" disabled>
-                    ＋ 다른 API 추가…
-                  </option>
-                  {PROVIDER_PRESETS.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                  <option value={CUSTOM}>직접 입력 (OpenAI 호환 API)</option>
-                </select>
-              </section>
-
-              <section className="set-section">
-                <h3>로컬 LLM</h3>
-                <div className="api-card">
-                  <div className="api-card-head">
-                    <strong>로컬 서버</strong>
-                    <TestStatus result={results.local} />
-                    <span className="spacer" />
-                    <button type="button" className="set-link" onClick={() => void scan()}>
-                      자동 찾기
-                    </button>
-                    <button type="button" className="set-link" onClick={() => void testLocal()}>
-                      테스트
-                    </button>
-                  </div>
-                  {scanText && <div className="muted">{scanText}</div>}
-                  <label className="set-row">
-                    <span className="set-label">주소 (Ollama, LM Studio, llama.cpp, vLLM 등)</span>
-                    <span className="set-input">
-                      <input
-                        value={baseUrl}
-                        spellCheck={false}
-                        placeholder={data.local.default_base_url}
-                        onChange={(e) => changeBaseUrl(e.target.value)}
-                        onBlur={() => void loadLocalModels(baseUrl.trim())}
-                      />
-                    </span>
-                  </label>
-                  {localKey && (
-                    <SecretField item={localKey} label="API Key (선택)" state={secretState} />
-                  )}
-                  {localModels.length > 0 && (
-                    <ul className="local-models">
-                      {localModels.map((m) => (
-                        <li key={m.name}>
-                          <span className="local-name">{m.name}</span>
-                          <CapBadges model={m} />
-                          <span className="spacer" />
-                          <TestStatus result={results[`local:${m.name}`]} />
-                          <button
-                            type="button"
-                            className="set-link"
-                            onClick={() => void testLocalModel(m.name)}
-                          >
-                            응답 테스트
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </section>
-
-              <section className="set-section">
-                <h3>웹 검색</h3>
-                {SEARCH.map(keyCard)}
-              </section>
-            </>
-          )}
-        </div>
-
-        <div className="modal-foot">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void testAll()}
-            disabled={!data || testingAll}
-          >
-            {testingAll ? "테스트 중…" : "전체 연결 테스트"}
-          </button>
-          <span className="spacer">
-            {saveError && <span className="test-status bad">✕ {saveError}</span>}
-          </span>
-          <button type="button" className="btn" onClick={onClose}>
-            취소
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => void save()}
-            disabled={!data || saving}
-          >
-            {saving ? "저장 중…" : "저장"}
-          </button>
-        </div>
+                <MenuLine />
+                <MenuItem onSelect={() => addDraft(CUSTOM)}>직접 입력 (OpenAI 호환)</MenuItem>
+              </MenuContent>
+            </Menu>
+          </>
+        )}
+        {data && pane === 1 && (
+          <div className="svc">
+            <div className="svc-head">
+              <strong>로컬 서버</strong>
+              <TestStatus result={results.local} />
+              <span className="flex-1" />
+              <Button size="sm" onClick={() => void scan()}>
+                자동 찾기
+              </Button>
+              <Button size="sm" onClick={() => void testLocal()}>
+                확인
+              </Button>
+            </div>
+            {scanText && <p className="muted">{scanText}</p>}
+            <label className="set-row">
+              주소
+              <span className="set-input">
+                <input
+                  className="field"
+                  value={baseUrl}
+                  spellCheck={false}
+                  placeholder={data.local.default_base_url}
+                  onChange={(e) => changeBaseUrl(e.target.value)}
+                  onBlur={() => void loadLocalModels(baseUrl.trim())}
+                />
+              </span>
+            </label>
+            {localKey && <SecretField item={localKey} label="API 키 (선택)" state={secretState} />}
+            {localModels.length > 0 && (
+              <ul className="mt-4">
+                {localModels.map((m) => (
+                  <li
+                    key={m.name}
+                    className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-1.5"
+                  >
+                    <span className="font-medium">{m.name}</span>
+                    <CapBadges model={m} />
+                    <span className="flex-1" />
+                    <TestStatus result={results[`local:${m.name}`]} />
+                    <Button variant="ghost" size="sm" onClick={() => void testLocalModel(m.name)}>
+                      응답 확인
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {data && pane === 2 && SEARCH.map(keyCard)}
       </div>
-    </div>
+      <footer>
+        <Button variant="ghost" onClick={() => void testAll()} disabled={!data || testingAll}>
+          {testingAll ? "확인하는 중" : "모두 확인"}
+        </Button>
+        <span className="flex-1 text-sm text-soft" role="status">
+          {saveError ? (
+            <span className="text-bad">{saveError}</span>
+          ) : (
+            dirty && "저장하지 않은 변경이 있습니다"
+          )}
+        </span>
+        <Button variant="ghost" onClick={() => void close()}>
+          취소
+        </Button>
+        <Button variant="main" onClick={() => void save()} disabled={!dirty || saving}>
+          {saving ? "저장 중" : "저장"}
+        </Button>
+      </footer>
+    </Dialog>
   );
-}
-
-/** "400 {"detail":"..."}" -> the detail text */
-function errorText(e: Error): string {
-  const body = e.message.replace(/^\d+ /, "");
-  try {
-    const detail = (JSON.parse(body) as { detail?: unknown }).detail;
-    return typeof detail === "string" ? detail : e.message;
-  } catch {
-    return e.message;
-  }
 }

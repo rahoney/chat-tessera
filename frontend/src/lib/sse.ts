@@ -1,6 +1,7 @@
 import type { FileEvent, MessageEvent, MetricsEvent, ToolEvent } from "../types";
 
 export interface SsePayload {
+  user_id?: number;
   delta?: string;
   tool?: Omit<ToolEvent, "type">;
   file?: Omit<FileEvent, "type">;

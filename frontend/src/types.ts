@@ -35,9 +35,21 @@ export interface NoticeEvent {
   text: string;
 }
 
-export type MessageEvent = ToolEvent | FileEvent | AttachmentEvent | MetricsEvent | NoticeEvent;
+export interface ErrorEvent {
+  type: "error";
+  text: string;
+}
+
+export interface StoppedEvent {
+  type: "stopped";
+}
+
+export type MessageEvent =
+  ToolEvent | FileEvent | AttachmentEvent | MetricsEvent | NoticeEvent | ErrorEvent | StoppedEvent;
 
 export interface Message {
+  /** database id; missing until saved, and in temporary chats */
+  id?: number;
   role: Role;
   content: string;
   events?: MessageEvent[];
@@ -50,6 +62,18 @@ export interface Conversation {
   effort: string;
   created_at: number;
   updated_at: number;
+  group_id: string | null;
+}
+
+export interface GroupInput {
+  name: string;
+  /** 0-5, see --g0 to --g5 in styles.css */
+  color: number;
+  instructions: string;
+}
+
+export interface Group extends GroupInput {
+  id: string;
 }
 
 export interface ModelInfo {

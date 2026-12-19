@@ -6,12 +6,15 @@ ChatGPT/Claude 스타일 채팅 앱: 스트리밍 응답, 왼쪽 대화/파일 �
 - API 추가: 설정에서 OpenAI 호환 API를 원하는 만큼 추가 (Anthropic·Gemini·xAI·DeepSeek·Mistral·Groq·OpenRouter 주소 내장, 직접 입력 가능). 이름·주소·모델은 `chat.db`, 키는 `.env`에 저장
 - 로컬 LLM: OpenAI 호환 서버(Ollama·LM Studio·vLLM·llama.cpp)의 모델 목록이 모델 선택의 "로컬" 그룹에 자동으로 나타남. 기본 주소 `http://localhost:11434/v1`
 - 지원 기능 자동 판별: 추가한 API와 로컬 모델은 도구 호출·effort·이미지 입력 지원 여부를 자동으로 확인 (Ollama는 서버가 알려 주는 값 사용, 그 외에는 서버가 거부한 기능을 빼고 다시 호출)
-- 설정 메뉴(왼쪽 아래 ⚙): 키와 주소를 입력하면 재시작 없이 적용. `전체 연결 테스트`는 저장 전 값으로 각 서비스를 effort `low`로 한 번씩 실제 호출해 결과를 표시
-- 응답 지표: 각 답변 아래에 TTFT / 총 시간 / 입력·출력 토큰 / tok/s 표시 (서버가 usage를 주지 않으면 토큰 항목은 생략)
+- 설정(왼쪽 아래): 키와 주소를 입력하면 재시작 없이 적용. `모두 확인`은 저장 전 값으로 각 서비스를 effort `low`로 한 번씩 실제 호출해 결과를 표시
+- 응답 지표: 답변 위 요약 줄(예: `웹 검색 · 파일 저장`)을 펼치면 TTFT / 총 시간 / 입력·출력 토큰 / tok/s 표시 (서버가 usage를 주지 않으면 토큰 항목은 생략)
 - 웹 검색 체인 (`web_search`): 국내 관련 → `Naver → DuckDuckGo → Brave`, 해외/기타 → `DuckDuckGo → Brave → Naver` (결과 부족/오류 시 자동 보완) + `fetch_url`
-- Effort: `low / medium / high / xhigh` (기본값 `low`, EXAONE은 `xhigh` → API의 `max`로 전달)
+- 생각 깊이(effort): `low / medium / high / xhigh` (기본값 `low`, EXAONE은 `xhigh` → API의 `max`로 전달)
 - 작업 폴더(`workspace/`): AI는 `workspace/` 안에서만 파일을 생성/읽기/편집(수정 전 `.bak` 자동 백업, 삭제 도구 없음). 드래그앤드롭/클립 첨부 파일도 `workspace/`에 저장되며 `@파일명`으로 경로를 지정할 수 있음
 - 대화 저장: `backend/chat.db` (SQLite)
+- 대화 그룹: 이름·색·공통 지침을 정하고, 끌어다 놓거나 ⋯ 메뉴로 대화를 옮김. 그룹을 풀어도 대화는 남음
+- 임시 채팅: DB에 저장하지 않으며 나가면 사라짐. 원하면 대화로 저장할 수 있고, 만든 파일은 `workspace/`에 남음
+- 질문 수정·다시 생성: 그 질문부터 새 답변으로 바꾸며, 뒤에 이어진 대화가 있으면 "(수정 전)" 사본을 남김
 
 ## 실행
 

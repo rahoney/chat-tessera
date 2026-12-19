@@ -1,29 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { Check, Copy, Download, RefreshCw, X } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import { fileRawUrl } from "../api";
 import { MIME } from "../lib/artifacts";
 import type { ArtifactKind, ViewerItem } from "../types";
 import { CsvTable } from "./CsvTable";
 import { JsonTree } from "./JsonTree";
-import { Markdown } from "./Markdown";
+import { FileIcon } from "./icons";
+import Markdown from "./Markdown";
+import { IconButton } from "./ui/button";
+import { useCopy } from "./useCopy";
 
 type Tab = "preview" | "source";
 
 function Preview({ item }: { item: ViewerItem }) {
   if (item.source === "workspace" && item.loading) {
-    return <div className="empty">불러오는 중…</div>;
+    return <div className="muted">불러오는 중…</div>;
   }
   if (item.source === "workspace" && item.error) {
     return <div className="error">{item.error}</div>;
   }
   if (item.kind === "image" && item.source === "workspace") {
     return (
-      <div className="media-wrap">
+      <div>
         <img src={fileRawUrl(item.path)} alt={item.filename} />
       </div>
     );
   }
   if (item.kind === "pdf" && item.source === "workspace") {
-    return <iframe className="html-frame" title={item.filename} src={fileRawUrl(item.path)} />;
+    return <iframe className="frame" title={item.filename} src={fileRawUrl(item.path)} />;
   }
   const text = item.content ?? "";
   switch (item.kind) {
@@ -37,7 +41,7 @@ function Preview({ item }: { item: ViewerItem }) {
       // No allow-same-origin: the page runs in an opaque origin, isolated from this app.
       return (
         <iframe
-          className="html-frame"
+          className="frame"
           title={item.filename}
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
           srcDoc={text}
@@ -48,7 +52,7 @@ function Preview({ item }: { item: ViewerItem }) {
   }
 }
 
-export function ViewerPanel({
+export default function ViewerPanel({
   item,
   width,
   onResize,
@@ -62,33 +66,9 @@ export function ViewerPanel({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("preview");
-  const [copied, setCopied] = useState(false);
-  const dragging = useRef(false);
+  const [copied, copy] = useCopy();
 
   const hasSource = item.content !== null && item.kind !== "text";
-
-  useEffect(() => {
-    const move = (e: MouseEvent) => {
-      if (dragging.current) onResize(Math.min(Math.max(window.innerWidth - e.clientX, 320), 1200));
-    };
-    const up = () => {
-      dragging.current = false;
-      document.body.classList.remove("resizing");
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-    return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-    };
-  }, [onResize]);
-
-  const copy = async () => {
-    if (item.content === null) return;
-    await navigator.clipboard.writeText(item.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
 
   const download = () => {
     if (item.source === "workspace") {
@@ -107,65 +87,71 @@ export function ViewerPanel({
     URL.revokeObjectURL(url);
   };
 
-  const titleLabel = item.source === "workspace" ? item.path : item.filename;
+  const fullName = item.source === "workspace" ? item.path : item.filename;
+  const note =
+    item.source === "artifact"
+      ? item.complete
+        ? ""
+        : "작성 중…"
+      : item.truncated
+        ? "일부만 표시됨"
+        : "";
 
   return (
-    <aside className="viewer" style={{ width }}>
+    <aside
+      className="viewer"
+      style={{ "--w": `${width}px` } as CSSProperties}
+      aria-label="파일 보기"
+    >
       <div
         className="resizer"
-        onMouseDown={() => {
-          dragging.current = true;
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
           document.body.classList.add("resizing");
         }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId))
+            onResize(Math.min(Math.max(window.innerWidth - e.clientX, 320), 1200));
+        }}
+        onLostPointerCapture={() => document.body.classList.remove("resizing")}
       />
       <header>
-        <div className="viewer-title">
-          <span className={`badge ${item.kind}`}>{item.kind.toUpperCase()}</span>
-          <span className="name" title={titleLabel}>
-            {titleLabel}
-          </span>
-          {item.source === "artifact" && !item.complete && <span className="muted">작성 중…</span>}
-          {item.source === "workspace" && item.truncated && (
-            <span className="muted">(일부만 표시됨)</span>
-          )}
-        </div>
-        <div className="viewer-actions">
+        <FileIcon kind={item.kind} />
+        <h2 title={fullName}>{item.filename}</h2>
+        {onRefresh && (
+          <IconButton label="다시 읽기" onClick={onRefresh}>
+            <RefreshCw />
+          </IconButton>
+        )}
+        {item.content !== null && (
+          <IconButton
+            label={copied ? "복사됨" : "내용 복사"}
+            onClick={() => void copy(item.content ?? "")}
+          >
+            {copied ? <Check /> : <Copy />}
+          </IconButton>
+        )}
+        <IconButton label="다운로드" onClick={download}>
+          <Download />
+        </IconButton>
+        <IconButton label="파일 닫기" autoFocus onClick={onClose}>
+          <X />
+        </IconButton>
+      </header>
+      {(hasSource || note) && (
+        <div className="viewer-bar">
           {hasSource && (
-            <div className="tabs">
-              <button
-                type="button"
-                className={tab === "preview" ? "on" : ""}
-                onClick={() => setTab("preview")}
-              >
-                미리보기
-              </button>
-              <button
-                type="button"
-                className={tab === "source" ? "on" : ""}
-                onClick={() => setTab("source")}
-              >
-                소스
-              </button>
+            <div className="seg">
+              {(["preview", "source"] as const).map((t) => (
+                <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
+                  {t === "preview" ? "미리보기" : "원본"}
+                </button>
+              ))}
             </div>
           )}
-          {item.source === "workspace" && onRefresh && (
-            <button type="button" onClick={onRefresh} title="다시 읽기">
-              ↻
-            </button>
-          )}
-          {item.content !== null && (
-            <button type="button" onClick={copy}>
-              {copied ? "복사됨" : "복사"}
-            </button>
-          )}
-          <button type="button" onClick={download}>
-            다운로드
-          </button>
-          <button type="button" onClick={onClose} aria-label="닫기">
-            ✕
-          </button>
+          <span className="muted">{note}</span>
         </div>
-      </header>
+      )}
       <div className="viewer-body">
         {hasSource && tab === "source" ? (
           <pre className="source">{item.content}</pre>
