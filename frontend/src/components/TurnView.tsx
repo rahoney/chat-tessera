@@ -1,10 +1,11 @@
 import { Check, ChevronRight, Copy, Pencil, RotateCcw } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
-import { parseSegments } from "../lib/artifacts";
+import { Fragment, memo, useEffect, useMemo, useState } from "react";
+import { isStaticHtml, parseSegments } from "../lib/artifacts";
 import { baseName, kindFromPath } from "../lib/files";
 import { formatMetrics } from "../lib/metrics";
 import { answerState, errorText, summarizeTools, toolLabel } from "../lib/turns";
 import { isComposing } from "../lib/utils";
+import { visualsAsText } from "../lib/visual";
 import type {
   AttachmentEvent,
   FileEvent,
@@ -15,7 +16,8 @@ import type {
   ToolEvent,
 } from "../types";
 import { FileIcon, Node } from "./icons";
-import { RichText } from "./RichText";
+import { HtmlPreview } from "./HtmlPreview";
+import { Deck, RichText } from "./RichText";
 import { Button } from "./ui/button";
 import { useCopy } from "./useCopy";
 
@@ -158,21 +160,33 @@ function Answer({
       {open && metrics && <p className="muted tabular-nums">{formatMetrics(metrics)}</p>}
 
       <div className="doc">
-        {segments.map((s, i) =>
-          s.type === "text" ? (
-            s.text.trim() && <RichText key={i} text={s.text} />
-          ) : (
-            <OutCard
-              key={i}
-              kind={s.kind}
-              name={s.filename}
-              title={s.filename}
-              note={s.complete || !live ? "답변에 담긴 파일" : "작성 중…"}
-              active={activeArtifact === s.index}
-              onOpen={() => onOpenArtifact(s.index)}
-            />
-          ),
-        )}
+        {segments.map((s, i) => {
+          const writing = live && i === segments.length - 1;
+          if (s.type === "text") {
+            return s.text.trim() && <RichText key={i} text={s.text} live={writing} />;
+          }
+          if (s.type === "slides") {
+            return (
+              <Deck key={i} content={s.content} title={s.title} live={writing && !s.complete} />
+            );
+          }
+          const done = s.complete || !live;
+          return (
+            <Fragment key={i}>
+              {s.kind === "html" && done && isStaticHtml(s.content) && (
+                <HtmlPreview html={s.content} title={s.filename} />
+              )}
+              <OutCard
+                kind={s.kind}
+                name={s.filename}
+                title={s.filename}
+                note={done ? "답변에 담긴 파일" : "작성 중…"}
+                active={activeArtifact === s.index}
+                onOpen={() => onOpenArtifact(s.index)}
+              />
+            </Fragment>
+          );
+        })}
         {files.map((f) => (
           <OutCard
             key={f.path}
@@ -205,7 +219,7 @@ function Answer({
       {!live && (
         <div className="acts">
           {content && (
-            <button type="button" onClick={() => void copy(content)}>
+            <button type="button" onClick={() => void copy(visualsAsText(content))}>
               {copied ? <Check /> : <Copy />}
               {copied ? "복사됨" : "복사"}
             </button>

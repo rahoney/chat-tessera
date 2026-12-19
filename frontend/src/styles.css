@@ -2,7 +2,8 @@
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
 /* 먹과 쪽빛: 먹색 무채색 + 강조색 하나. 색은 모두 여기서 정한다. */
-:root {
+:root,
+.print-deck {
   color-scheme: light dark;
   --bg: #ffffff;
   --side: #f4f5f6;
@@ -30,6 +31,16 @@
   --g4: #8e3d77;
   --g5: #5f6671;
   --pop: 0 1px 2px rgb(10 15 25 / 0.06), 0 12px 32px rgb(10 15 25 / 0.14);
+  /* 그림 색: 쪽빛·황토·청자·자두·이끼·보라·적토·청람. 색각 구분과 대비를 계산해 정했으니 하나만 바꾸지 않는다. */
+  --c1: #3e5894;
+  --c2: #b77f2f;
+  --c3: #18a3a2;
+  --c4: #8f3d51;
+  --c5: #678b45;
+  --c6: #8e69b9;
+  --c7: #985328;
+  --c8: #0c7aac;
+  --warn: #875a12;
   --t: 0.17s cubic-bezier(0.2, 0.7, 0.3, 1);
   --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
 }
@@ -59,6 +70,15 @@
     --g4: #dd9bca;
     --g5: #b0b7c1;
     --pop: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px rgb(0 0 0 / 0.5);
+    --c1: #5373b5;
+    --c2: #c6913f;
+    --c3: #27aaa6;
+    --c4: #ad5469;
+    --c5: #80a660;
+    --c6: #8c6cba;
+    --c7: #c47048;
+    --c8: #3083b1;
+    --warn: #e0b565;
   }
 }
 
@@ -838,6 +858,12 @@
       max-width: 100%;
       border-radius: 8px;
     }
+    mark {
+      padding: 1px 3px;
+      border-radius: 3px;
+      color: inherit;
+      background: color-mix(in srgb, var(--c2) 26%, transparent);
+    }
     :not(pre) > code {
       padding: 2px 5px;
       font: 0.88em var(--mono);
@@ -870,6 +896,544 @@
       white-space: nowrap;
       border-color: var(--edge);
     }
+    .num {
+      text-align: right;
+    }
+    :is(th, td):first-child {
+      padding-left: 12px;
+    }
+    :is(th, td):last-child {
+      padding-right: 12px;
+    }
+    thead th {
+      background: var(--side);
+
+      &:first-child {
+        border-top-left-radius: 8px;
+      }
+      &:last-child {
+        border-top-right-radius: 8px;
+      }
+    }
+  }
+  /* 수식 속 한글: 글꼴 높이가 달라 분수에서 겹치지 않게 줄인다 */
+  .katex .hangul_fallback {
+    font-family: var(--font-sans);
+    font-size: 0.8em;
+  }
+  .callout {
+    --tone: var(--jjok);
+    margin: 16px 0;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 8%, var(--bg));
+
+    &[data-kind="tip"] {
+      --tone: var(--ok);
+    }
+    &[data-kind="warning"] {
+      --tone: var(--warn);
+    }
+    &[data-kind="caution"] {
+      --tone: var(--bad);
+    }
+    > b {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--tone);
+
+      svg {
+        width: 16px;
+        height: 16px;
+      }
+    }
+    > div > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  /* 답변 속 그림 */
+  .viz {
+    position: relative;
+    margin: 20px 0;
+    padding: 16px 18px 18px;
+    border-radius: 14px;
+    box-shadow: inset 0 0 0 1px var(--line);
+
+    figcaption {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 28px;
+      margin-bottom: 8px;
+      line-height: 1.5;
+
+      b {
+        display: block;
+        font-weight: 650;
+      }
+      small {
+        display: block;
+        font-size: 13px;
+        color: var(--soft);
+      }
+    }
+    .wide {
+      margin: 0;
+    }
+  }
+  .viz-open {
+    padding: 0;
+    box-shadow: none;
+  }
+  .viz-wait {
+    min-height: 64px;
+    font-size: 14px;
+    color: var(--soft);
+  }
+  div.viz.viz-wait {
+    display: grid;
+    place-items: center;
+  }
+  .viz-tools {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    transition: opacity var(--t);
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 8px;
+      font-size: 13px;
+      color: var(--soft);
+
+      &:hover {
+        background: var(--fill);
+        color: var(--ink);
+      }
+      svg {
+        width: 15px;
+        height: 15px;
+      }
+    }
+  }
+  .viz > .viz-tools {
+    justify-content: flex-end;
+  }
+  @media (hover: hover) {
+    .viz:not(:hover, :focus-within) .viz-tools {
+      opacity: 0;
+    }
+  }
+  @media (hover: none) {
+    .viz-tools {
+      margin: -6px -8px -6px 0;
+    }
+    .viz-tools button {
+      height: 40px;
+    }
+  }
+  .viz-canvas {
+    width: 100%;
+    height: var(--h);
+    font-size: 13px;
+  }
+  .viz-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+    }
+    i {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+  }
+  .markdown .viz-legend {
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+  }
+  .viz {
+    container-type: inline-size;
+  }
+  .markdown .viz-shares {
+    flex-direction: column;
+    max-width: 260px;
+    margin: 12px auto 0;
+
+    b {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+    @container (width >= 440px) {
+      display: none;
+    }
+  }
+  .markdown .viz-note {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--soft);
+  }
+  .viz-diagram {
+    overflow-x: auto;
+    text-align: center;
+
+    svg {
+      display: inline-block;
+      height: auto;
+      max-height: 720px;
+    }
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--line);
+    box-shadow: 0 0 0 1px var(--line);
+
+    > div {
+      padding: 14px 18px 16px;
+      background: var(--side);
+    }
+    dt {
+      font-size: 14px;
+      color: var(--soft);
+    }
+    dd {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 8px;
+      line-height: 1.4;
+    }
+    b {
+      font-size: 24px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    em {
+      padding: 1px 7px;
+      font-size: 13px;
+      font-style: normal;
+      font-weight: 550;
+      border-radius: 6px;
+      color: var(--jjok);
+      background: color-mix(in srgb, var(--jjok) 10%, transparent);
+    }
+    span {
+      font-size: 13px;
+      color: var(--soft);
+    }
+  }
+  .markdown .stages {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: stage;
+
+    li {
+      position: relative;
+      margin: 0;
+      padding: 0 0 18px 42px;
+      counter-increment: stage;
+
+      &::before {
+        content: counter(stage);
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: grid;
+        place-items: center;
+        width: 27px;
+        height: 27px;
+        font-size: 13px;
+        font-weight: 650;
+        border-radius: 50%;
+        color: var(--jjok);
+        background: color-mix(in srgb, var(--jjok) 12%, var(--bg));
+      }
+      &:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: 32px;
+        bottom: 5px;
+        left: 13px;
+        width: 1.5px;
+        background: var(--line);
+      }
+      &:last-child {
+        padding-bottom: 0;
+      }
+    }
+    b {
+      font-weight: 650;
+    }
+    p {
+      margin: 0;
+      font-size: 15px;
+      color: var(--soft);
+    }
+  }
+  .page {
+    width: 100%;
+    margin: 20px 0 10px;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--line);
+  }
+
+  /* 슬라이드: 모든 크기가 장의 너비를 따른다 */
+  .deck {
+    container-type: inline-size;
+
+    @container (width < 440px) {
+      button > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
+    margin: 20px 0;
+    overflow: hidden;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--line);
+
+    > footer {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      height: 48px;
+      white-space: nowrap;
+      padding: 0 8px;
+      font-size: 14px;
+      color: var(--soft);
+      background: var(--side);
+
+      i {
+        flex: 1;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-width: 36px;
+        height: 36px;
+        padding: 0 9px;
+
+        &:hover:not(:disabled) {
+          background: var(--fill);
+          color: var(--ink);
+        }
+        &:disabled {
+          opacity: 0.4;
+        }
+        svg {
+          width: 17px;
+          height: 17px;
+        }
+      }
+    }
+    &:fullscreen {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      place-items: center;
+      margin: 0;
+      border-radius: 0;
+      background: var(--side);
+
+      .slide {
+        width: min(100vw, (100vh - 48px) * 16 / 9);
+      }
+      footer {
+        width: 100%;
+      }
+    }
+  }
+  .slide {
+    --fit: 1;
+    container-type: inline-size;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .slide-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 4.6cqw 5.4cqw;
+    font-size: calc(2.1cqw * var(--fit));
+    line-height: 1.6;
+
+    > h3 {
+      margin-bottom: 2.2cqw;
+      font-size: 3.2cqw;
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: -0.015em;
+      text-wrap: balance;
+    }
+  }
+  .slide-body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+  }
+  .is-split .slide-body {
+    display: grid;
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: 3.4cqw;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+  }
+  .is-cover {
+    background: color-mix(in srgb, var(--c1) 11%, var(--bg));
+
+    .slide-page {
+      justify-content: center;
+      padding-inline: 8cqw;
+    }
+    h3 {
+      margin-bottom: 1.4cqw;
+      padding-top: 2.6cqw;
+      font-size: 5.2cqw;
+      background: linear-gradient(var(--c1), var(--c1)) 0 0 / 5cqw 0.45cqw no-repeat;
+    }
+    .slide-body {
+      flex: none;
+      font-size: calc(2.4cqw * var(--fit));
+      color: var(--soft);
+    }
+  }
+  .slide .markdown {
+    h1,
+    h2,
+    h3,
+    h4 {
+      margin: 1em 0 0.4em;
+      font-size: 1.15em;
+    }
+    p,
+    ul,
+    ol {
+      margin-bottom: 0.7em;
+    }
+    li {
+      margin: 0.35em 0;
+    }
+    > :first-child {
+      margin-top: 0;
+    }
+    .wide table {
+      width: 100%;
+    }
+    .wide table,
+    .stages p {
+      font-size: 0.92em;
+    }
+    .wide th,
+    .callout > b,
+    .viz-legend,
+    .viz-note,
+    figcaption small,
+    .stats :is(dt, em, span) {
+      font-size: 0.8em;
+    }
+    .wide table {
+      min-width: 0;
+    }
+    .wide :is(th, td) {
+      min-width: 0;
+      padding: 0.45em 0.8em;
+    }
+    .stats {
+      grid-template-columns: repeat(auto-fit, minmax(20cqw, 1fr));
+      border-radius: 1.4cqw;
+
+      > div {
+        padding: 0.8em 1.1em;
+      }
+    }
+    .stats b {
+      font-size: 1.9em;
+    }
+    .stages li {
+      padding: 0 0 0.8em 2.4em;
+
+      &::before {
+        width: 1.7em;
+        height: 1.7em;
+        font-size: 0.85em;
+      }
+      &::after {
+        display: none;
+      }
+    }
+    .viz {
+      margin: 0 0 0.8em;
+    }
+    .viz:not(.viz-open) {
+      padding: 0;
+      box-shadow: none;
+    }
+    .viz-tools {
+      display: none;
+    }
+    .viz-canvas {
+      height: min(var(--h), 36cqw);
+      font-size: max(0.82em, 9px);
+    }
+    .viz-diagram svg {
+      max-height: 34cqw;
+    }
+  }
+  /* 그림만 있는 칸은 높이를 다 쓴다 */
+  .is-split .markdown:last-child,
+  .is-plain .markdown:has(> figure:only-child) {
+    height: 100%;
+
+    > .viz {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      height: 100%;
+      margin: 0;
+    }
+    .viz-canvas {
+      flex: 0 1 auto;
+      height: 100%;
+      min-height: 0;
+    }
+  }
+  .print-deck {
+    position: fixed;
+    top: 0;
+    left: 200vw;
+    width: 1280px;
+    color: var(--ink);
+    background: var(--bg);
   }
   .code {
     margin: 16px 0;
@@ -1734,4 +2298,33 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001s !important;
   }
+}
+
+/* 슬라이드 인쇄: 한 장에 한 쪽 */
+@page {
+  margin: 0;
+}
+@media print {
+  html:has(.print-deck),
+  body:has(> .print-deck) {
+    height: auto;
+    overflow: visible;
+  }
+  body:has(> .print-deck) > :not(.print-deck) {
+    display: none;
+  }
+  .print-deck {
+    position: static !important;
+    page: slide;
+    print-color-adjust: exact;
+
+    .slide {
+      break-after: page;
+      break-inside: avoid;
+    }
+  }
+}
+@page slide {
+  size: 1280px 720px;
+  margin: 0;
 }

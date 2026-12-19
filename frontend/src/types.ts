@@ -183,7 +183,10 @@ export interface Artifact {
   index: number;
 }
 
-export type Segment = { type: "text"; text: string } | ({ type: "artifact" } & Artifact);
+export type Segment =
+  | { type: "text"; text: string }
+  | { type: "slides"; title: string; content: string; complete: boolean }
+  | ({ type: "artifact" } & Artifact);
 
 export interface FileEntry {
   name: string;

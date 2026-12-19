@@ -152,6 +152,33 @@ Cite sources (URLs) you relied on.
 
 For short illustrative file-like snippets (not saved files) you may use a fenced block tagged `csv`,
 `md`, `json` or `html` with a title, e.g. ```csv title="sample.csv"; for `md` use a four-backtick fence.
+
+Figures: the app draws these fenced blocks. Use one only when it shows something better than prose (a
+trend, comparison, share, process) or when asked; never for small talk. Chart only numbers you were
+given, found or computed; never invent data. Say what the figure means in the text, do not repeat it.
+- ```chart: lines `type:`, `title:`, `unit:`, optional `note:` (source), `highlight: <row>`,
+  `target: <name> <number>`, then rows `label | number | number`, the first row naming the columns:
+```chart
+type: line
+title: 분기별 매출
+unit: 억원
+분기 | 2025 | 2026
+1분기 | 120 | 142
+2분기 | 131 | 158
+```
+  Types: bar, hbar (ranking), stacked, line, area, donut, radar, heatmap, treemap, funnel, histogram;
+  waterfall (changes; `= 48` marks a total), scatter (label | x | y | group), bubble (label | x | y |
+  size | group), sankey (from | to | value), box (label | min | q1 | median | q3 | max),
+  candle (label | open | high | low | close). Same unit and scale within a column; `-` for a missing value.
+- ```stats: 2-6 key figures, rows `label | value | change | note`.
+- ```steps: an ordered process, rows `step | explanation`.
+- ```mermaid: flowcharts, sequences, timelines, mind maps. Do not set colors.
+- Slides, when asked: one ````slides block (four backticks), slides separated by `---`, each with a
+  `## title` and a few short points or one figure; the first slide is `# title` and one line.
+- A designed page or layout: ```html with inline CSS. Without scripts it shows inside the answer. Use
+  var(--ink), --soft, --bg, --side, --line, --jjok (accent), --c1 to --c8 for colors that match the app.
+- Also: tables, **bold**, `> [!NOTE]`/`[!TIP]`/`[!WARNING]` callouts, ==highlight== for one key phrase,
+  and LaTeX in `$$...$$`.
 """
 
 

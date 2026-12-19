@@ -19,6 +19,10 @@ export const MIME: Record<ArtifactKind, string> = {
 
 const OPEN_RE = /^ {0,3}(`{3,})\s*([\w+-]*)\s*(.*)$/;
 
+/** Pages of only HTML and CSS are shown in the answer; others run when the user opens them. */
+export const isStaticHtml = (html: string) =>
+  !/<(?:script|iframe|object|embed|link|base|form)\b|<meta[^>]+refresh|\son\w+\s*=/i.test(html);
+
 function parseTitle(info: string): string | undefined {
   const m = /(?:title|filename|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(info);
   const name = m?.[1] ?? m?.[2] ?? m?.[3];
@@ -29,7 +33,8 @@ function parseTitle(info: string): string | undefined {
  * Split markdown into plain-text segments and file-like artifact segments
  * (fenced blocks tagged csv/md/json/html). Tolerates an unterminated fence so it
  * can be called on partially streamed text. A closing fence must be at least as
- * long as the opening one, so ````md can contain ``` blocks.
+ * long as the opening one, so ````md can contain ``` blocks. Slides hold charts, so inside them a
+ * tagged fence opens a block of its own even when the outer fence is just as short.
  */
 export function parseSegments(source: string): Segment[] {
   const segments: Segment[] = [];
@@ -60,7 +65,8 @@ export function parseSegments(source: string): Segment[] {
 
     const [, fence, lang, info] = open;
     const kind = KIND_BY_LANG[lang.toLowerCase()];
-    if (!kind) {
+    const slides = lang.toLowerCase() === "slides";
+    if (!kind && !slides) {
       otherFence = fence.length; // opens an ordinary code block
       text.push(line);
       continue;
@@ -70,8 +76,17 @@ export function parseSegments(source: string): Segment[] {
     const body: string[] = [];
     let complete = false;
     let j = i + 1;
+    let inner = 0; // length of a fence opened inside slides
     for (; j < lines.length; j++) {
       const close = /^ {0,3}(`{3,})\s*$/.exec(lines[j]);
+      if (slides) {
+        const tagged = /^ {0,3}(`{3,})\s*\w/.exec(lines[j]);
+        if (tagged || (inner && close && close[1].length >= inner)) {
+          inner = tagged ? tagged[1].length : 0;
+          body.push(lines[j]);
+          continue;
+        }
+      }
       if (close && close[1].length >= fence.length) {
         complete = true;
         break;
@@ -79,6 +94,16 @@ export function parseSegments(source: string): Segment[] {
       body.push(lines[j]);
     }
     flushText();
+    i = j; // skip closing fence (or end of input)
+    if (!kind) {
+      segments.push({
+        type: "slides",
+        title: parseTitle(info) ?? "",
+        content: body.join("\n"),
+        complete,
+      });
+      continue;
+    }
     const artifact: Artifact = {
       kind,
       filename: parseTitle(info) ?? `artifact-${artifactCount + 1}.${EXT[kind]}`,
@@ -87,7 +112,6 @@ export function parseSegments(source: string): Segment[] {
       index: artifactCount++,
     };
     segments.push({ type: "artifact", ...artifact });
-    i = j; // skip closing fence (or end of input)
   }
   flushText();
   return segments;
