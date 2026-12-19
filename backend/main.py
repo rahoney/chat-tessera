@@ -16,8 +16,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import conntest
 import db
 import llm
+import providers
+import settings
 import tools
 import workspace as ws
 
@@ -59,7 +62,7 @@ class ChatRequest(BaseModel):
 
 
 def _validate(model: str | None, effort: str | None) -> None:
-    if model is not None and model not in llm.MODELS:
+    if model is not None and llm.get_spec(model) is None:
         raise HTTPException(400, f"unknown model: {model}")
     if effort is not None and effort not in llm.EFFORTS:
         raise HTTPException(400, f"unknown effort: {effort}")
@@ -108,16 +111,104 @@ def _resolve_mentions(
 
 
 @app.get("/api/models")
-def get_models() -> dict[str, Any]:
+async def get_models() -> dict[str, Any]:
+    models: list[dict[str, Any]] = [
+        {
+            "id": m.id,
+            "label": m.label,
+            "available": llm.model_available(m),
+            "provider": m.provider,
+        }
+        for m in llm.MODELS.values()
+    ]
+    models += [
+        {
+            "id": f"{llm.CUSTOM_PREFIX}{p.id}:{name}",
+            "label": name,
+            "available": True,
+            "provider": "custom",
+            "group": p.name,
+        }
+        for p in providers.list_all()
+        for name in p.models
+    ]
+    local_names, local_error = await llm.list_local_models()
+    models += [
+        {
+            "id": f"{llm.LOCAL_PREFIX}{n}",
+            "label": n,
+            "available": True,
+            "provider": "local",
+        }
+        for n in local_names
+    ]
     return {
-        "models": [
-            {"id": m.id, "label": m.label, "available": llm.model_available(m)}
-            for m in llm.MODELS.values()
-        ],
+        "models": models,
         "efforts": llm.EFFORTS,
         "default_model": llm.DEFAULT_MODEL,
         "default_effort": llm.DEFAULT_EFFORT,
+        "local": {
+            "base_url": settings.local_base_url(),
+            "count": len(local_names),
+            "error": local_error,
+        },
     }
+
+
+class ProviderIn(BaseModel):
+    id: str | None = None  # None = new
+    name: str
+    base_url: str
+    models: list[str] = Field(max_length=200)
+    api_key: str | None = None  # None/"" = keep the saved key
+    clear_key: bool = False
+
+
+class SettingsUpdate(BaseModel):
+    """Only the names present in ``values`` are changed; ``""``/null clears a value.
+
+    ``providers`` (when present) replaces the whole list of user-added APIs.
+    """
+
+    values: dict[str, str | bool | None] = Field(default_factory=dict)
+    providers: list[ProviderIn] | None = None
+
+
+def _settings_snapshot() -> dict[str, Any]:
+    return {**settings.snapshot(), "providers": providers.snapshot()}
+
+
+@app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    return _settings_snapshot()
+
+
+@app.put("/api/settings")
+def put_settings(body: SettingsUpdate) -> dict[str, Any]:
+    try:
+        values = dict(body.values)
+        rows = None
+        if body.providers is not None:
+            rows, keys = providers.prepare([p.model_dump() for p in body.providers])
+            values.update(keys)
+        settings.update(values)  # validates everything before writing
+        if rows is not None:
+            providers.save(rows)
+    except settings.SettingsError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, f".env 저장 실패: {exc}") from exc
+    return _settings_snapshot()
+
+
+@app.post("/api/settings/test")
+async def test_connection(body: conntest.TestRequest) -> dict[str, Any]:
+    return await conntest.run(body)
+
+
+@app.post("/api/settings/scan-local")
+async def scan_local() -> dict[str, Any]:
+    return {"servers": await conntest.scan_local()}
 
 
 @app.get("/api/conversations")
@@ -164,9 +255,11 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
     _validate(body.model, body.effort)
     model_id = body.model or conv["model"]
     effort = body.effort or conv["effort"]
-    spec = llm.MODELS[model_id]
+    spec = llm.get_spec(model_id)
+    if spec is None:
+        raise HTTPException(400, f"unknown model: {model_id}")
     if not llm.model_available(spec):
-        raise HTTPException(400, f"{spec.key_env} is not configured")
+        raise HTTPException(400, f"{spec.key_env} is not configured (설정 메뉴에서 입력하세요)")
 
     explicit_att, referenced, images = _resolve_mentions(body.content, body.attachments)
 
@@ -203,6 +296,13 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
                     entry = {"path": ev["path"], "action": ev["action"]}
                     events.append({"type": "file", **entry})
                     yield _sse({"file": entry})
+                elif etype == "notice":
+                    events.append({"type": "notice", "text": ev["text"]})
+                    yield _sse({"notice": ev["text"]})
+                elif etype == "metrics":
+                    entry = {k: v for k, v in ev.items() if k != "type"}
+                    events.append({"type": "metrics", **entry})
+                    yield _sse({"metrics": entry})
             yield _sse({"done": True})
         except Exception as exc:  # noqa: BLE001 - surface provider errors to the UI
             yield _sse({"error": f"{type(exc).__name__}: {exc}"})

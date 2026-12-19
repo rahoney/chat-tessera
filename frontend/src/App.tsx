@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, streamChat } from "./api";
 import { ChatView } from "./components/ChatView";
+import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { extractArtifacts } from "./lib/artifacts";
@@ -16,6 +17,7 @@ export default function App() {
   const [effort, setEffort] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(null);
   const [wsFile, setWsFile] = useState<{
@@ -32,6 +34,13 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
 
   const refreshList = useCallback(async () => setConversations(await api.list()), []);
+  const refreshMeta = useCallback(async () => {
+    try {
+      setMeta(await api.meta());
+    } catch (e) {
+      setError(`모델 목록을 불러오지 못했습니다: ${(e as Error).message}`);
+    }
+  }, []);
   const bumpFiles = useCallback(() => setFileRefreshKey((k) => k + 1), []);
 
   useEffect(() => {
@@ -187,6 +196,26 @@ export default function App() {
                 : vt,
             );
           },
+          onMetrics: (metrics) =>
+            setMessages((prev) => {
+              const next = prev.slice();
+              const last = next[next.length - 1];
+              next[next.length - 1] = {
+                ...last,
+                events: [...(last.events ?? []), { type: "metrics" as const, ...metrics }],
+              };
+              return next;
+            }),
+          onNotice: (text) =>
+            setMessages((prev) => {
+              const next = prev.slice();
+              const last = next[next.length - 1];
+              next[next.length - 1] = {
+                ...last,
+                events: [...(last.events ?? []), { type: "notice" as const, text }],
+              };
+              return next;
+            }),
           onError: setError,
         },
         controller.signal,
@@ -250,6 +279,7 @@ export default function App() {
         onRename={(c) => void rename(c)}
         onDelete={(c) => void remove(c)}
         onOpenFile={openWorkspaceFile}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
       <ChatView
         messages={messages}
@@ -261,6 +291,7 @@ export default function App() {
         fileRefreshKey={fileRefreshKey}
         onModel={setModel}
         onEffort={setEffort}
+        onRefreshModels={() => void refreshMeta()}
         onSend={(t, a) => void send(t, a)}
         onStop={stop}
         onFilesUploaded={bumpFiles}
@@ -285,6 +316,9 @@ export default function App() {
           }
           onClose={() => setViewerTarget(null)}
         />
+      )}
+      {settingsOpen && (
+        <SettingsModal onClose={() => setSettingsOpen(false)} onSaved={() => void refreshMeta()} />
       )}
     </div>
   );

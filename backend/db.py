@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS messages (
     events TEXT NOT NULL DEFAULT '[]',
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    models TEXT NOT NULL,
+    position INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
 """
 

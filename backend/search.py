@@ -79,10 +79,12 @@ def _parse_naver_error(resp: httpx.Response) -> str:
     return f"HTTP {resp.status_code}: {str(data)[:160]}"
 
 
-def naver(query: str, kr: bool, *, category: str = "web") -> list[Result]:
+def naver(
+    query: str, kr: bool, *, category: str = "web", credentials: tuple[str, str] | None = None
+) -> list[Result]:
     del kr
     search_type = NAVER_CATEGORY_MAP.get(category, "webkr")
-    key_id, secret = _naver_credentials()
+    key_id, secret = credentials or _naver_credentials()
     params: dict[str, str | int] = {
         "query": query,
         "display": 5 if search_type == "local" else MAX_RESULTS,
@@ -132,7 +134,7 @@ def ddg(query: str, kr: bool) -> list[Result]:
     ]
 
 
-def brave(query: str, kr: bool) -> list[Result]:
+def brave(query: str, kr: bool, *, key: str | None = None) -> list[Result]:
     params: dict[str, str | int] = {"q": query, "count": MAX_RESULTS}
     if kr:
         params.update({"country": "KR", "search_lang": "ko"})
@@ -141,7 +143,7 @@ def brave(query: str, kr: bool) -> list[Result]:
         params=params,
         headers={
             "Accept": "application/json",
-            "X-Subscription-Token": os.environ["BRAVE_SEARCH_API_KEY"],
+            "X-Subscription-Token": key or os.environ["BRAVE_SEARCH_API_KEY"],
         },
         timeout=TIMEOUT,
     )

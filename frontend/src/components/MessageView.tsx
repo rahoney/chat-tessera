@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { parseSegments } from "../lib/artifacts";
-import type { Artifact, AttachmentEvent, Message } from "../types";
+import { formatMetrics } from "../lib/metrics";
+import type { Artifact, AttachmentEvent, Message, MetricsEvent, NoticeEvent } from "../types";
 import { Markdown } from "./Markdown";
 import { ToolActivity } from "./ToolActivity";
 
@@ -42,6 +43,9 @@ export const MessageView = memo(function MessageView({
     () => (message.role === "assistant" ? parseSegments(message.content) : []),
     [message.role, message.content],
   );
+
+  const notices = (message.events ?? []).filter((e): e is NoticeEvent => e.type === "notice");
+  const metrics = (message.events ?? []).find((e): e is MetricsEvent => e.type === "metrics");
 
   if (message.role === "user") {
     const attachments = (message.events ?? []).filter(
@@ -93,6 +97,12 @@ export const MessageView = memo(function MessageView({
           ),
         )}
         {pending && <span className="cursor" />}
+        {notices.map((n) => (
+          <div key={n.text} className="notice">
+            ℹ {n.text}
+          </div>
+        ))}
+        {metrics && !pending && <div className="metrics">⏱ {formatMetrics(metrics)}</div>}
       </div>
     </div>
   );

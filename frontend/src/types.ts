@@ -20,7 +20,22 @@ export interface AttachmentEvent {
   path: string;
 }
 
-export type MessageEvent = ToolEvent | FileEvent | AttachmentEvent;
+export interface MetricsEvent {
+  type: "metrics";
+  ttft_ms: number | null;
+  total_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  tps: number | null;
+  steps: number;
+}
+
+export interface NoticeEvent {
+  type: "notice";
+  text: string;
+}
+
+export type MessageEvent = ToolEvent | FileEvent | AttachmentEvent | MetricsEvent | NoticeEvent;
 
 export interface Message {
   role: Role;
@@ -41,13 +56,94 @@ export interface ModelInfo {
   id: string;
   label: string;
   available: boolean;
+  provider: "openai" | "exaone" | "local" | "custom";
+  /** display name of the user-added API (custom only) */
+  group?: string;
+}
+
+export interface LocalStatus {
+  base_url: string;
+  count: number;
+  error: string | null;
 }
 
 export interface Meta {
   models: ModelInfo[];
+  local: LocalStatus;
   efforts: string[];
   default_model: string;
   default_effort: string;
+}
+
+export interface SecretSetting {
+  name: string;
+  label: string;
+  group: "models" | "local" | "search";
+  configured: boolean;
+  masked: string;
+}
+
+export interface LocalSettings {
+  base_url: string;
+  default_base_url: string;
+}
+
+/** A user-added OpenAI-compatible API. */
+export interface ProviderSetting {
+  id: string;
+  name: string;
+  base_url: string;
+  models: string[];
+  configured: boolean;
+  masked: string;
+}
+
+export interface ProviderInput {
+  id: string | null;
+  name: string;
+  base_url: string;
+  models: string[];
+  api_key: string | null;
+  clear_key: boolean;
+}
+
+export interface SettingsData {
+  secrets: SecretSetting[];
+  local: LocalSettings;
+  providers: ProviderSetting[];
+}
+
+/** true/false when the server reports it, null when unknown (found out on first use) */
+export interface ModelCaps {
+  name: string;
+  tools: boolean | null;
+  reasoning: boolean | null;
+  vision: boolean | null;
+}
+
+export type TestTarget = "openai" | "exaone" | "naver" | "brave" | "local" | "custom";
+
+export interface TestRequest {
+  target: TestTarget;
+  values?: Record<string, string>;
+  base_url?: string;
+  api_key?: string;
+  provider_id?: string | null;
+  model?: string;
+  list_only?: boolean;
+}
+
+export interface TestResult {
+  ok: boolean;
+  message: string;
+  ms: number;
+  models: ModelCaps[];
+}
+
+export interface FoundServer {
+  name: string;
+  base_url: string;
+  count: number;
 }
 
 export type ArtifactKind = "csv" | "md" | "json" | "html";

@@ -272,6 +272,7 @@ async def run_tool(name: str, raw_args: str | dict[str, Any]) -> dict[str, Any]:
 
 def to_model_text(result: dict[str, Any]) -> str:
     text = json.dumps(result, ensure_ascii=False)
-    if len(text) > MAX_RESULT_CHARS:
+    # read_file limits its own chunk; cutting it again would lose content and next_start.
+    if len(text) > MAX_RESULT_CHARS and "next_start" not in result:
         text = text[:MAX_RESULT_CHARS] + '..."truncated"'
     return text

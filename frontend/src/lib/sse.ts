@@ -1,9 +1,11 @@
-import type { FileEvent, MessageEvent, ToolEvent } from "../types";
+import type { FileEvent, MessageEvent, MetricsEvent, ToolEvent } from "../types";
 
 export interface SsePayload {
   delta?: string;
   tool?: Omit<ToolEvent, "type">;
   file?: Omit<FileEvent, "type">;
+  metrics?: Omit<MetricsEvent, "type">;
+  notice?: string;
   error?: string;
   done?: boolean;
 }

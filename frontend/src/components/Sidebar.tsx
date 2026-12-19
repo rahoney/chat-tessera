@@ -12,6 +12,7 @@ export function Sidebar({
   onRename,
   onDelete,
   onOpenFile,
+  onOpenSettings,
 }: {
   conversations: Conversation[];
   activeId: string | null;
@@ -22,6 +23,7 @@ export function Sidebar({
   onRename: (c: Conversation) => void;
   onDelete: (c: Conversation) => void;
   onOpenFile: (path: string) => void;
+  onOpenSettings: () => void;
 }) {
   const [tab, setTab] = useState<"chats" | "files">("chats");
 
@@ -89,6 +91,9 @@ export function Sidebar({
       ) : (
         <FileTree activePath={activeFilePath} refreshKey={fileRefreshKey} onOpenFile={onOpenFile} />
       )}
+      <button type="button" className="settings-btn" onClick={onOpenSettings}>
+        ⚙ 설정 (API 키 · 로컬 LLM)
+      </button>
     </nav>
   );
 }

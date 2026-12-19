@@ -4,8 +4,14 @@ import type {
   FileEntry,
   FileKind,
   FileEvent,
+  FoundServer,
   Message,
   Meta,
+  MetricsEvent,
+  ProviderInput,
+  SettingsData,
+  TestRequest,
+  TestResult,
   ToolEvent,
   UploadedFile,
 } from "./types";
@@ -62,6 +68,21 @@ export const api = {
     fetch(`/api/files/content?${new URLSearchParams({ path }).toString()}`).then(
       json<FileContentResponse>,
     ),
+  settings: () => fetch("/api/settings").then(json<SettingsData>),
+  saveSettings: (values: Record<string, string | null>, providers: ProviderInput[]) =>
+    fetch("/api/settings", {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ values, providers }),
+    }).then(json<SettingsData>),
+  testConnection: (body: TestRequest) =>
+    fetch("/api/settings/test", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }).then(json<TestResult>),
+  scanLocal: () =>
+    fetch("/api/settings/scan-local", { method: "POST" }).then(json<{ servers: FoundServer[] }>),
   upload: async (files: FileList | File[], dir = "."): Promise<UploadedFile[]> => {
     const form = new FormData();
     form.append("dir", dir);
@@ -77,6 +98,8 @@ export interface StreamHandlers {
   onDelta: (text: string) => void;
   onTool: (tool: Omit<ToolEvent, "type">) => void;
   onFile: (file: Omit<FileEvent, "type">) => void;
+  onMetrics: (metrics: Omit<MetricsEvent, "type">) => void;
+  onNotice: (text: string) => void;
   onError: (message: string) => void;
 }
 
@@ -110,6 +133,8 @@ export async function streamChat(
       if (payload.delta) handlers.onDelta(payload.delta);
       if (payload.tool) handlers.onTool(payload.tool);
       if (payload.file) handlers.onFile(payload.file);
+      if (payload.metrics) handlers.onMetrics(payload.metrics);
+      if (payload.notice) handlers.onNotice(payload.notice);
       if (payload.error) handlers.onError(payload.error);
     }
   }

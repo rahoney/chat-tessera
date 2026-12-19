@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { filterPaths, findActiveMention, insertMention } from "../lib/mentions";
+import { groupModels } from "../lib/models";
 import type { Message, Meta, UploadedFile } from "../types";
 import { AttachmentsBar } from "./Attachments";
 import { MessageView } from "./MessageView";
@@ -16,6 +17,7 @@ export function ChatView({
   fileRefreshKey,
   onModel,
   onEffort,
+  onRefreshModels,
   onSend,
   onStop,
   onFilesUploaded,
@@ -33,6 +35,7 @@ export function ChatView({
   fileRefreshKey: number;
   onModel: (m: string) => void;
   onEffort: (e: string) => void;
+  onRefreshModels: () => void;
   onSend: (text: string, attachments: string[]) => void;
   onStop: () => void;
   onFilesUploaded: () => void;
@@ -269,13 +272,35 @@ export function ChatView({
                   onChange={(e) => onModel(e.target.value)}
                   disabled={streaming}
                 >
-                  {meta.models.map((m) => (
-                    <option key={m.id} value={m.id} disabled={!m.available}>
-                      {m.label}
-                      {m.available ? "" : " (키 없음)"}
-                    </option>
+                  {groupModels(meta).map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.models.map((m) => (
+                        <option key={m.id} value={m.id} disabled={!m.available}>
+                          {m.label}
+                          {m.available ? "" : " (키 없음 — 설정에서 입력)"}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
+                  {!meta.models.some((m) => m.id === model) && (
+                    <option value={model}>
+                      {model.replace(/^(local|custom:[^:]*):/, "")} (목록에 없음)
+                    </option>
+                  )}
                 </select>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  title={
+                    meta.local.error
+                      ? `로컬 서버 연결 실패: ${meta.local.error}\n클릭하여 목록 새로고침`
+                      : "로컬 모델 목록 새로고침"
+                  }
+                  onClick={onRefreshModels}
+                  disabled={streaming}
+                >
+                  ↻
+                </button>
               </label>
               <label>
                 Effort
