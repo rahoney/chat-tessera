@@ -1200,6 +1200,52 @@
     border-radius: 14px;
     box-shadow: 0 0 0 1px var(--line);
   }
+  .viz-mind {
+    .viz-tools {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+  }
+  .mind-shapes {
+    display: inline-flex;
+    gap: 2px;
+    margin-right: 6px;
+    padding-right: 6px;
+    border-right: 1px solid var(--line);
+
+    button[aria-pressed="true"] {
+      background: var(--fill);
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .mind-drawing {
+    overflow-x: auto;
+
+    svg {
+      display: block;
+      margin: 0 auto;
+    }
+  }
+  .mind-node {
+    cursor: pointer;
+
+    &:focus {
+      outline: none;
+    }
+    &:focus-visible > rect {
+      stroke: var(--jjok);
+      stroke-width: 2.5;
+    }
+  }
+  .viz-page {
+    margin: 14px 0 10px;
+
+    .page {
+      display: block;
+      margin: 2px 0 0;
+    }
+  }
 
   /* 슬라이드: 모든 크기가 장의 너비를 따른다 */
   .deck {

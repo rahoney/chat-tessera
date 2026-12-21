@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { cleanDiagram } from "../lib/markdown";
-import { savePng, saveSvg } from "../lib/save";
+import { BEFORE_SAVE, savePng, saveSvg } from "../lib/save";
 import { mix, readTokens, useDark } from "../lib/tokens";
 import {
   finishedLines,
@@ -40,7 +40,7 @@ export function Raw({ code }: { code: string }) {
   );
 }
 
-function SaveButtons({
+export function SaveButtons({
   box,
   title,
   fallback,
@@ -50,9 +50,11 @@ function SaveButtons({
   fallback: string;
 }) {
   const save = async (run: typeof savePng | typeof saveSvg) => {
-    const svg = box.current?.querySelector("svg");
+    // the drawing, not one of the icons on the buttons beside it
+    const svg = box.current?.querySelector<SVGSVGElement>("svg:not(.lucide)");
     try {
       if (!svg) throw new Error("no drawing");
+      svg.dispatchEvent(new Event(BEFORE_SAVE, { bubbles: true }));
       await run(svg, title, fallback);
     } catch {
       toast("그림을 저장하지 못했습니다.");

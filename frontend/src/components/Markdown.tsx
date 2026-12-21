@@ -20,6 +20,7 @@ import { normalizeMath, rehypeNumberColumns, remarkAccents } from "../lib/markdo
 import { VISUAL_LANGS } from "../lib/visual";
 import { Chart, Diagram, Raw, Stats, StepList, type FigureProps } from "./Figures";
 import { Guard } from "./Guard";
+import { MindMap } from "./MindMap";
 import { useCopy } from "./useCopy";
 
 /** Where in the text the block still being written ends, or -1; and whether to draw without motion. */
@@ -30,6 +31,7 @@ const FIGURES: Record<string, ComponentType<FigureProps>> = {
   stats: Stats,
   steps: StepList,
   mermaid: Diagram,
+  mindmap: MindMap,
 };
 
 const textOf = (node: ReactNode): string => {

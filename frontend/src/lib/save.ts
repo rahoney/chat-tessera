@@ -1,5 +1,8 @@
 /** Saving a drawn figure as a picture. */
 
+/** Sent to the drawing just before it is saved, so it can take away what only the pointer put there. */
+export const BEFORE_SAVE = "viz:before-save";
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -62,6 +65,24 @@ export function saveSvg(svg: SVGSVGElement, title: string, fallback: string) {
 
 export async function savePng(svg: SVGSVGElement, title: string, fallback: string) {
   const { text, width, height } = standalone(svg, title);
+  await rasterize(text, width, height, fileName(title, fallback) + ".png");
+}
+
+/**
+ * A page shown in the answer as a picture. The page reaches nothing outside itself, so the whole of it
+ * fits in one SVG image; only the web font stays behind, and the system's font stands in for it.
+ */
+export async function savePagePng(page: Document, title: string, fallback: string) {
+  const root = page.documentElement;
+  const [width, height] = [root.scrollWidth, root.scrollHeight];
+  const html = new XMLSerializer().serializeToString(root);
+  const text =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+    `<foreignObject x="0" y="0" width="100%" height="100%">${html}</foreignObject></svg>`;
+  await rasterize(text, width, height, fileName(title, fallback) + ".png");
+}
+
+async function rasterize(text: string, width: number, height: number, name: string) {
   const image = new Image();
   image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
   await image.decode();
@@ -74,5 +95,5 @@ export async function savePng(svg: SVGSVGElement, title: string, fallback: strin
   pen.drawImage(image, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!blob) throw new Error("png");
-  download(blob, fileName(title, fallback) + ".png");
+  download(blob, name);
 }

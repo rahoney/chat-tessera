@@ -23,6 +23,7 @@ import {
 import { init, use as register, type EChartsCoreOption } from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { SVGRenderer } from "echarts/renderers";
+import { BEFORE_SAVE } from "./save";
 import { mix, readTokens, textOn, type Tokens } from "./tokens";
 import { columnUnit, formatNumber, panels, slices, type ChartSpec } from "./visual";
 
@@ -800,6 +801,13 @@ export function drawChart(
   };
   const observer = new ResizeObserver(draw);
   observer.observe(box);
+  // Saving takes the drawing as it stands: the mark of a bar last pointed at must go first.
+  const clean = () => {
+    chart?.dispatchAction({ type: "hideTip" });
+    chart?.dispatchAction({ type: "updateAxisPointer", currTrigger: "leave" });
+    chart?.getZr().refreshImmediately();
+  };
+  box.addEventListener(BEFORE_SAVE, clean);
   return {
     update: (next) => {
       spec = next;
@@ -807,6 +815,7 @@ export function drawChart(
     },
     dispose: () => {
       observer.disconnect();
+      box.removeEventListener(BEFORE_SAVE, clean);
       chart?.dispose();
     },
   };

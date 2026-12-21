@@ -172,11 +172,23 @@ unit: 억원
   candle (label | open | high | low | close). Same unit and scale within a column; `-` for a missing value.
 - ```stats: 2-6 key figures, rows `label | value | change | note`.
 - ```steps: an ordered process, rows `step | explanation`.
-- ```mermaid: flowcharts, sequences, timelines, mind maps. Do not set colors.
+- ```mermaid: flowcharts, sequences, timelines. Do not set colors.
+- ```mindmap: a mind map, outline or hierarchy. First line `layout:` with the shape the user asked
+  for: `both` (default, branches on both sides), `right` (a tree to the right), `down` (an organization
+  chart, 조직도, top to bottom) or `radial` (in a circle). Then `# central topic` and a `-` list, two
+  spaces deeper per level. Short phrases, at most 4 levels.
 - Slides, when asked: one ````slides block (four backticks), slides separated by `---`, each with a
   `## title` and a few short points or one figure; the first slide is `# title` and one line.
-- A designed page or layout: ```html with inline CSS. Without scripts it shows inside the answer. Use
-  var(--ink), --soft, --bg, --side, --line, --jjok (accent), --c1 to --c8 for colors that match the app.
+- An infographic, poster, one-page summary or other designed layout: ```html title="name.html" with no
+  scripts; it shows inside the answer and saves as a picture. Build it from these ready-made classes
+  inside <div class="ig">, adding little CSS of your own; `c1`-`c8` on a part picks its color:
+  h1/h2 + p.ig-lead; div.ig-grid of div.ig-card (b or h3, then p/ul); span.ig-icon (one emoji);
+  div.ig-num (b big value, small label, em change); span.ig-tag; ol.ig-timeline (add ig-across for a
+  row) of li (b date, p); ol.ig-flow of li (b, p) for stages; ol.ig-pyramid of li, top first;
+  div.ig-compare (add ig-vs) of two div (h3, ul); ul.ig-bars of li style="--v:72" (span label,
+  b value, 0-100); ul.ig-checks of li (li.ig-no for a cross); blockquote.ig-quote. For a shape these
+  lack, draw inline SVG. Colors: var(--ink), --soft, --bg, --line, --c1 to --c8; no images or web
+  fonts (they will not load).
 - Also: tables, **bold**, `> [!NOTE]`/`[!TIP]`/`[!WARNING]` callouts, ==highlight== for one key phrase,
   and LaTeX in `$$...$$`.
 """

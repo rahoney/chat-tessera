@@ -5,6 +5,8 @@
  * small mistakes, and every finished row can be drawn while the rest is still being written.
  */
 
+import { mindmapAsText } from "./mindmap";
+
 export const CHART_TYPES = [
   "bar",
   "hbar",
@@ -267,7 +269,7 @@ export function parseSteps(code: string): {
   return { title: keys.title ?? "", items };
 }
 
-export const VISUAL_LANGS = ["chart", "stats", "steps", "mermaid"];
+export const VISUAL_LANGS = ["chart", "stats", "steps", "mermaid", "mindmap"];
 
 export interface Slide {
   layout: "cover" | "split" | "plain";
@@ -300,7 +302,9 @@ export function parseSlides(source: string): Slide[] {
       const title = atTop ? heading[1].replace(/[*_`]/g, "") : "";
       const rest = (atTop ? page.slice(heading[0].length) : page).trim();
       const blocks = [
-        ...rest.matchAll(/^(`{3,})(chart|mermaid)\b[^\n]*\n[\s\S]*?(?:^\1\s*$|$(?![\s\S]))/gm),
+        ...rest.matchAll(
+          /^(`{3,})(chart|mermaid|mindmap)\b[^\n]*\n[\s\S]*?(?:^\1\s*$|$(?![\s\S]))/gm,
+        ),
       ];
       if (blocks.length === 1) {
         const visual = blocks[0][0];
@@ -349,6 +353,10 @@ export function visualsAsText(source: string): string {
         const list = items.map((s, i) => `${i + 1}. **${s.name}**${s.text ? `: ${s.text}` : ""}`);
         return items.length ? bold(title) + list.join("\n") : block;
       },
+    )
+    .replace(
+      /^(`{3,})mindmap[^\n]*\n([\s\S]*?)^\1[ \t]*$/gm,
+      (block, _f, code) => mindmapAsText(code) ?? block,
     )
     .replace(/==(?=\S)([^=\n]+?)(?<=\S)==/g, "$1");
 }
