@@ -1,5 +1,6 @@
 import { ChevronsDownUp, ChevronsUpDown, ImageDown } from "lucide-react";
 import { useRef, useState } from "react";
+import { withOwnBase } from "../lib/artifacts";
 import { KIT_CSS, usesAppLook } from "../lib/infographic";
 import { savePagePng } from "../lib/save";
 import { toast } from "./Feedback";
@@ -20,11 +21,11 @@ function guarded(html: string): string {
   const base = usesAppLook(html)
     ? `:root,html{${colours};background:var(--bg)}body{background:var(--bg);color:var(--ink)}`
     : ":root,html{color-scheme:light;background:#fff}body{background:#fff;color:#15181d}";
-  return (
+  return withOwnBase(
     `<!doctype html><meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">` +
-    `<style>${base}body{margin:0;padding:20px;font:16px/1.65 "Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;word-break:keep-all}*{box-sizing:border-box}img,svg{max-width:100%}${KIT_CSS}</style>` +
-    html.replace(/^\s*<!doctype[^>]*>/i, "")
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">` +
+      `<style>${base}body{margin:0;padding:20px;font:16px/1.65 "Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;word-break:keep-all}*{box-sizing:border-box}img,svg{max-width:100%}${KIT_CSS}</style>` +
+      html.replace(/^\s*<!doctype[^>]*>/i, ""),
   );
 }
 
@@ -76,9 +77,10 @@ export function HtmlPreview({ html, title }: { html: string; title: string }) {
             setHeight(Math.max(80, root.offsetHeight + bar));
           };
           measure();
-          // Links would replace the preview with another site.
+          // Links would replace the preview with another site; those to a part of the page may go.
           page.addEventListener("click", (c) => {
-            if ((c.target as Element).closest?.("a[href]")) c.preventDefault();
+            const link = (c.target as Element).closest?.("a[href]");
+            if (link && !link.getAttribute("href")?.startsWith("#")) c.preventDefault();
           });
           new ResizeObserver(measure).observe(page.body);
         }}

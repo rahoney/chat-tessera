@@ -23,6 +23,24 @@ const OPEN_RE = /^ {0,3}(`{3,})\s*([\w+-]*)\s*(.*)$/;
 export const isStaticHtml = (html: string) =>
   !/<(?:script|iframe|object|embed|link|base|form)\b|<meta[^>]+refresh|\son\w+\s*=/i.test(html);
 
+/**
+ * A page given as text takes the address of the page around it, so its `#section` links would load
+ * this app inside the frame, which then shows white. Its own base address keeps them in the page.
+ * A page that names its own base keeps it.
+ */
+export function withOwnBase(html: string): string {
+  if (/<base\b/i.test(html)) return html;
+  const tag = '<base href="about:srcdoc">';
+  const head = /<head\b[^>]*>/i.exec(html);
+  if (head)
+    return (
+      html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)
+    );
+  // after a doctype, so the page keeps its standards mode; the parser moves it into the head
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  return doctype ? doctype[0] + tag + html.slice(doctype[0].length) : tag + html;
+}
+
 function parseTitle(info: string): string | undefined {
   const m = /(?:title|filename|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(info);
   const name = m?.[1] ?? m?.[2] ?? m?.[3];

@@ -24,13 +24,14 @@ import { useCopy } from "./useCopy";
 const LONG = 400;
 const isLong = (text: string) => text.length > LONG || text.split("\n").length > 6;
 
-function Elapsed() {
-  const [seconds, setSeconds] = useState(0);
+/** Seconds since `since`, or since it first showed; leaving the conversation does not reset it. */
+function Elapsed({ since }: { since?: number }) {
+  const [start] = useState(() => since ?? Date.now());
+  const [seconds, setSeconds] = useState(() => Math.round((Date.now() - start) / 1000));
   useEffect(() => {
-    const start = Date.now();
     const id = setInterval(() => setSeconds(Math.round((Date.now() - start) / 1000)), 500);
     return () => clearInterval(id);
-  }, []);
+  }, [start]);
   return seconds > 0 ? <em>{seconds}초</em> : null;
 }
 
@@ -63,7 +64,18 @@ function OutCard({
 
 const STEP_STATE = { running: "now", ok: "done", error: "bad", stopped: "stopped" } as const;
 
-function Steps({ tools, thinking }: { tools: ToolEvent[]; thinking: boolean }) {
+function Steps({
+  tools,
+  thinking,
+  started,
+}: {
+  tools: ToolEvent[];
+  thinking: boolean;
+  /** when the answer was asked for */
+  started?: number;
+}) {
+  // thinking starts again after each tool
+  const thinkingSince = tools.length ? tools.at(-1)?.ended : started;
   return (
     <ul className="steps">
       {tools.map((t) => (
@@ -71,7 +83,7 @@ function Steps({ tools, thinking }: { tools: ToolEvent[]; thinking: boolean }) {
           <Node state={STEP_STATE[t.status]} />
           <b>{toolLabel(t.name)}</b>
           <span title={t.summary}>{t.summary}</span>
-          {t.status === "running" && <Elapsed />}
+          {t.status === "running" && <Elapsed since={t.started} />}
           {t.status === "stopped" && <em>중단됨</em>}
           {t.status === "error" && <em>실패</em>}
           {t.result && <p>{t.result}</p>}
@@ -81,7 +93,7 @@ function Steps({ tools, thinking }: { tools: ToolEvent[]; thinking: boolean }) {
         <li key={`think-${tools.length}`}>
           <Node state="now" />
           <b>생각 중</b>
-          <Elapsed />
+          <Elapsed since={thinkingSince} />
         </li>
       )}
     </ul>
@@ -156,7 +168,9 @@ function Answer({
         ) : (
           <div className="sum">{summary}</div>
         ))}
-      {(waiting || open) && <Steps tools={tools} thinking={waiting && !running} />}
+      {(waiting || open) && (
+        <Steps tools={tools} thinking={waiting && !running} started={answer?.started} />
+      )}
       {open && metrics && <p className="muted tabular-nums">{formatMetrics(metrics)}</p>}
 
       <div className="doc">
@@ -313,6 +327,7 @@ export const TurnView = memo(function TurnView({
 }) {
   const [editing, setEditing] = useState(false);
   const [full, setFull] = useState(false);
+  const [copied, copy] = useCopy();
   const attachments = (question?.events ?? []).filter(
     (e): e is AttachmentEvent => e.type === "attachment",
   );
@@ -363,6 +378,10 @@ export const TurnView = memo(function TurnView({
                 {full ? "접기" : "모두 보기"}
               </button>
             )}
+            <button type="button" onClick={() => void copy(question.content)}>
+              {copied ? <Check /> : <Copy />}
+              {copied ? "복사됨" : "복사"}
+            </button>
             <button
               type="button"
               onClick={() => {

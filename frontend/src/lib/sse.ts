@@ -30,6 +30,19 @@ export function takeSsePayloads(buffer: string): { payloads: SsePayload[]; rest:
 }
 
 /** Upsert a running->ok/error tool event into an assistant message's event log. */
+/** The tool as reported, with the times this browser saw it start and finish. */
+export function timeTool(
+  events: MessageEvent[] | undefined,
+  tool: Omit<ToolEvent, "type">,
+  now = Date.now(),
+): Omit<ToolEvent, "type"> {
+  const seen = events?.find((e): e is ToolEvent => e.type === "tool" && e.id === tool.id);
+  const started = seen?.started ?? now;
+  return tool.status === "running"
+    ? { ...tool, started }
+    : { ...tool, started, ended: seen?.ended ?? now };
+}
+
 export function upsertToolEvent(
   events: MessageEvent[] | undefined,
   tool: Omit<ToolEvent, "type">,

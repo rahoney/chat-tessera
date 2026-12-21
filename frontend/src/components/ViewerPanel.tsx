@@ -1,7 +1,7 @@
 import { Check, Copy, Download, RefreshCw, X } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { fileRawUrl } from "../api";
-import { MIME } from "../lib/artifacts";
+import { MIME, withOwnBase } from "../lib/artifacts";
 import type { ArtifactKind, ViewerItem } from "../types";
 import { CsvTable } from "./CsvTable";
 import { JsonTree } from "./JsonTree";
@@ -44,7 +44,7 @@ function Preview({ item }: { item: ViewerItem }) {
           className="frame"
           title={item.filename}
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
-          srcDoc={text}
+          srcDoc={withOwnBase(text)}
         />
       );
     default:

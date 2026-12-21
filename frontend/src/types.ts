@@ -7,6 +7,9 @@ export interface ToolEvent {
   summary: string;
   status: "running" | "ok" | "error" | "stopped";
   result?: string;
+  /** when this browser saw it start and finish (ms); only while the answer is being written */
+  started?: number;
+  ended?: number;
 }
 
 export interface FileEvent {
@@ -53,6 +56,8 @@ export interface Message {
   role: Role;
   content: string;
   events?: MessageEvent[];
+  /** when this browser asked for the answer (ms), so its timers survive leaving the conversation */
+  started?: number;
 }
 
 export interface Conversation {

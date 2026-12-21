@@ -10,7 +10,7 @@ import { extractArtifacts } from "./lib/artifacts";
 import { draftOf, saveDraft } from "./lib/drafts";
 import { baseName } from "./lib/files";
 import { startModel } from "./lib/models";
-import { upsertToolEvent } from "./lib/sse";
+import { timeTool, upsertToolEvent } from "./lib/sse";
 import { store, useMedia, useStable } from "./lib/utils";
 import type {
   AttachmentEvent,
@@ -220,7 +220,7 @@ export default function App() {
       [k]: [
         ...before,
         { role: "user", content: text, events },
-        { role: "assistant", content: "", events: [] },
+        { role: "assistant", content: "", events: [], started: Date.now() },
       ],
     }));
     const run = new AbortController();
@@ -271,7 +271,8 @@ export default function App() {
             buffer += delta;
             timer ??= window.setTimeout(flush, FLUSH_MS);
           },
-          onTool: (tool) => update((m) => ({ ...m, events: upsertToolEvent(m.events, tool) })),
+          onTool: (tool) =>
+            update((m) => ({ ...m, events: upsertToolEvent(m.events, timeTool(m.events, tool)) })),
           onFile: (file) => {
             add({ type: "file", ...file });
             bumpFiles();
