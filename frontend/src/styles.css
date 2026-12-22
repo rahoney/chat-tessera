@@ -1910,6 +1910,29 @@
       }
     }
   }
+  /* 크게 보기: 브라우저 창을 덮는 모달 */
+  .viewer.big {
+    position: fixed;
+    inset: 24px;
+    z-index: 40;
+    width: auto;
+    border: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: var(--pop);
+    animation: fade var(--t);
+
+    .resizer {
+      display: none;
+    }
+  }
+  .viewer-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: var(--veil);
+    animation: fade var(--t);
+  }
   .viewer-bar {
     display: flex;
     align-items: center;
@@ -1924,6 +1947,13 @@
     overflow: auto;
 
     &:has(.frame) {
+      padding: 0;
+    }
+    &:fullscreen {
+      padding: 24px;
+      background: var(--bg);
+    }
+    &:fullscreen:has(.frame) {
       padding: 0;
     }
     img {
