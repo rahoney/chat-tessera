@@ -1657,6 +1657,16 @@
       background: var(--fill);
     }
   }
+  .mic {
+    margin-left: auto;
+
+    &[aria-pressed="true"] svg {
+      animation: listen 1.2s ease-in-out infinite;
+    }
+    & + .go {
+      margin-left: 0;
+    }
+  }
   .go {
     flex: none;
     display: grid;
@@ -2339,6 +2349,11 @@
   }
 }
 
+@keyframes listen {
+  50% {
+    opacity: 0.45;
+  }
+}
 @keyframes pop {
   from {
     opacity: 0;

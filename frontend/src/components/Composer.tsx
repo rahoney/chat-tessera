@@ -1,6 +1,7 @@
-import { ArrowUp, LoaderCircle, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, LoaderCircle, Mic, Paperclip, Square, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
+import { spliceSpeech } from "../lib/dictation";
 import { draftOf, saveDraft } from "../lib/drafts";
 import { baseName, kindFromPath } from "../lib/files";
 import { filterPaths, findActiveMention, insertMention } from "../lib/mentions";
@@ -9,6 +10,7 @@ import type { Meta, UploadedFile } from "../types";
 import { FileIcon } from "./icons";
 import { ModelPicker } from "./ModelPicker";
 import { IconButton } from "./ui/button";
+import { useDictation } from "./useDictation";
 
 export interface ComposerProps {
   /** conversation the unsent text belongs to */
@@ -57,6 +59,23 @@ export const Composer = memo(function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const focus = () => inputRef.current?.focus();
 
+  // Voice typing: what is heard goes in at the cursor, replacing the guess so far each time.
+  const heardInto = useRef({ base: "", at: 0 });
+  const dictation = useDictation((spoken) => {
+    const next = spliceSpeech(heardInto.current.base, heardInto.current.at, spoken);
+    setText(next.text);
+    setCursor(next.cursor);
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.cursor, next.cursor));
+  });
+  const toggleDictation = () => {
+    if (dictation.listening) dictation.stop();
+    else {
+      heardInto.current = { base: text, at: inputRef.current?.selectionStart ?? text.length };
+      dictation.start();
+    }
+    focus();
+  };
+
   useEffect(() => saveDraft(draftKey, { text, files }), [draftKey, text, files]);
   useEffect(() => {
     void api
@@ -98,6 +117,7 @@ export const Composer = memo(function Composer({
   const submit = () => {
     const value = text.trim();
     if (!value || streaming || uploading) return;
+    dictation.cancel();
     setText("");
     setCursor(0);
     setFiles([]);
@@ -167,6 +187,7 @@ export const Composer = memo(function Composer({
         aria-label="메시지"
         placeholder="무엇이든 물어보세요 (@로 파일 지정)"
         onChange={(e) => {
+          dictation.cancel(); // typing takes over from the voice
           setText(e.target.value);
           setCursor(e.target.selectionStart ?? e.target.value.length);
           setPickIdx(0);
@@ -231,6 +252,16 @@ export const Composer = memo(function Composer({
           onNeedKey={onNeedKey}
           onDone={focus}
         />
+        {dictation.supported && (
+          <IconButton
+            label={dictation.listening ? "음성 입력 끝내기" : "음성으로 입력"}
+            className="mic aria-pressed:bg-bad/10 aria-pressed:text-bad aria-pressed:hover:text-bad"
+            aria-pressed={dictation.listening}
+            onClick={toggleDictation}
+          >
+            <Mic />
+          </IconButton>
+        )}
         {streaming ? (
           <button
             type="button"
