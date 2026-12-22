@@ -30,6 +30,30 @@ export function spliceSpeech(
   return { text: head + tail + after, cursor: head.length };
 }
 
+const REGION: Record<string, string> = {
+  ko: "ko-KR",
+  en: "en-US",
+  ja: "ja-JP",
+  zh: "zh-CN",
+  de: "de-DE",
+  fr: "fr-FR",
+  es: "es-ES",
+};
+
+/**
+ * The language to listen for, always with a region ("ko-KR", not "ko"): Edge's recognizer
+ * fails with a "network" error on a bare language, which is what Edge reports for Korean.
+ */
+export function speechLang(languages: readonly string[]): string {
+  const first = languages[0] ?? "";
+  const base = first.toLowerCase().split("-")[0];
+  if (!base) return "ko-KR";
+  if (first.includes("-")) return first;
+  // The same language with a region further down the list, else its usual region.
+  const regional = languages.find((l) => l.toLowerCase().startsWith(`${base}-`));
+  return regional ?? REGION[base] ?? "ko-KR";
+}
+
 /** Messages for the errors worth telling the user about; the rest end quietly. */
 export const SPEECH_ERRORS: Record<string, string> = {
   "not-allowed": "마이크 사용이 막혀 있습니다. 주소창의 마이크 권한을 허용해 주세요.",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { joinResults, SPEECH_ERRORS, type SpeechResultList } from "../lib/dictation";
+import { joinResults, SPEECH_ERRORS, speechLang, type SpeechResultList } from "../lib/dictation";
 import { toast } from "./Feedback";
 
 interface Recognition {
@@ -37,7 +37,7 @@ export function useDictation(onSpoken: (spoken: string) => void) {
   const start = () => {
     if (!Speech || rec.current) return;
     const r = new Speech();
-    r.lang = navigator.language || "ko-KR";
+    r.lang = speechLang(navigator.languages?.length ? navigator.languages : [navigator.language]);
     r.continuous = true;
     r.interimResults = true;
     r.onresult = (e) => {
