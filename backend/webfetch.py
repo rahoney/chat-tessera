@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 MAX_BYTES = 2 * 1024 * 1024
 MAX_CHARS = 20000
 MAX_REDIRECTS = 5
-USER_AGENT = "Mozilla/5.0 (compatible; ChatArtifactsBot/1.0)"
+USER_AGENT = "Mozilla/5.0 (compatible; ChatTesseraBot/1.0)"
 
 
 class FetchError(Exception):

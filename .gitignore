@@ -1,10 +1,12 @@
 .env
+.env.*
 __pycache__/
 .venv/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
 backend/chat.db
+backend/chat.db-*
 node_modules/
 frontend/dist/
 workspace/
@@ -15,3 +17,9 @@ frontend/src/**/*.test.ts
 frontend/eslint.config.js
 frontend/.prettierrc
 backend/pyproject.toml
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

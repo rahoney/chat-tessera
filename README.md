@@ -1,4 +1,7 @@
-# Chat Artifacts
+# ChatTessera
+
+어디에나 끼워 넣는 AI 채팅 조각, 모델들을 나란히 놓고 비교합니다.
+
 
 ChatGPT/Claude 스타일 채팅 앱: 스트리밍 응답, 왼쪽 대화/파일 목록, 오른쪽 파일 뷰어, 인터넷 검색, `workspace/` 파일 생성·읽기·편집, 드래그앤드롭 첨부.
 
