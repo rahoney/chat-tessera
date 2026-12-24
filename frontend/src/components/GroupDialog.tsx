@@ -84,7 +84,7 @@ export function GroupDialog({
               className="grid size-9 place-items-center !rounded-full aria-checked:shadow-[inset_0_0_0_2px_var(--ink)] pointer-coarse:size-11"
               onClick={() => setColor(i)}
             >
-              <GroupIcon color={i} filled />
+              <GroupIcon color={i} />
             </button>
           ))}
         </div>
