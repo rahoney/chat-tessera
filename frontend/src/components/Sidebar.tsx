@@ -336,6 +336,8 @@ function ChatList({
     })
     .filter((x) => x.visible);
   const known = new Set(groups.map((g) => g.id));
+  // Counted without the search, so a group never looks empty just because nothing matched.
+  const filled = new Set(conversations.map((c) => c.group_id));
   const loose = conversations.filter((c) => !known.has(c.group_id ?? "") && hit(c.title));
 
   return (
@@ -367,7 +369,7 @@ function ChatList({
                 onClick={() => onToggleGroup(g.id)}
               >
                 <ChevronRight className="turn-arrow" aria-hidden />
-                <GroupIcon color={g.color} />
+                <GroupIcon color={g.color} open={open} empty={!filled.has(g.id)} />
                 <span className="clipped">{g.name}</span>
               </button>
               <span className="tail">
