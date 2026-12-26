@@ -298,6 +298,11 @@ def delete_group(group_id: str) -> None:
         raise HTTPException(404, "group not found")
 
 
+@app.get("/api/conversations/search")  # before {conv_id}, which would take "search" as an id
+def search_conversations(q: Annotated[str, Query(max_length=200)]) -> dict[str, list[str]]:
+    return {"ids": db.search_messages(q)}
+
+
 @app.get("/api/conversations/{conv_id}")
 def get_conversation(conv_id: str) -> dict[str, Any]:
     conv = _require(conv_id)

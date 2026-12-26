@@ -62,6 +62,11 @@ export function fileRawUrl(path: string, download = false): string {
 export const api = {
   meta: () => fetch("/api/models").then(json<Meta>),
   list: () => fetch("/api/conversations").then(json<Conversation[]>),
+  /** ids of the conversations with the text in a message */
+  search: (q: string) =>
+    fetch(`/api/conversations/search?${new URLSearchParams({ q }).toString()}`).then(
+      json<{ ids: string[] }>,
+    ),
   create: (model: string, effort: string, group_id: string | null = null) =>
     fetch("/api/conversations", {
       method: "POST",

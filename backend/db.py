@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import time
+import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -97,6 +99,30 @@ def list_conversations() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall()
     return [dict(r) for r in rows]
+
+
+# The same characters as SEPARATORS in frontend/src/lib/search.ts.
+_SEPARATORS = re.compile(r"""[\s\-_.,:;·/~'"()\[\]]+""")
+
+
+def _squash(text: str) -> str:
+    return _SEPARATORS.sub("", unicodedata.normalize("NFC", text).lower())
+
+
+def search_messages(query: str) -> list[str]:
+    """Ids of the conversations with the query in a message, ignoring case and spacing."""
+    q = _squash(query)
+    if len(q) < 2:  # a single letter is in nearly every conversation
+        return []
+    with connect() as conn:
+        conn.create_function("squash", 1, _squash, deterministic=True)
+        rows = conn.execute(
+            "SELECT id FROM conversations c WHERE EXISTS (SELECT 1 FROM messages m"
+            " WHERE m.conversation_id = c.id AND instr(squash(m.content), ?) > 0)"
+            " ORDER BY updated_at DESC",
+            (q,),
+        ).fetchall()
+    return [r["id"] for r in rows]
 
 
 def get_conversation(conv_id: str) -> dict[str, Any] | None:
