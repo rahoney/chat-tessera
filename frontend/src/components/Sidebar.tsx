@@ -271,21 +271,26 @@ function GroupMenu({ group, actions }: { group: Group; actions: SidebarActions }
   );
 }
 
-const NONE: ReadonlySet<string> = new Set();
+interface InMessages {
+  ids: ReadonlySet<string>;
+  alike: ReadonlySet<string>;
+}
 
-/** Conversations with the query in a message; null while they are being looked up. */
-function useInMessages(q: string): ReadonlySet<string> | null {
-  const [found, setFound] = useState({ q: "", ids: NONE });
+const NONE: InMessages = { ids: new Set(), alike: new Set() };
+
+/** Conversations with the query, or something like it, in a message; null while they are being looked up. */
+function useInMessages(q: string): InMessages | null {
+  const [found, setFound] = useState({ q: "", in: NONE });
   useEffect(() => {
     if (!q) return;
     let stale = false;
     const timer = setTimeout(() => {
       api
         .search(q)
-        .then((r) => r.ids)
-        .catch(() => []) // the names are still searched
-        .then((ids: string[]) => {
-          if (!stale) setFound({ q, ids: new Set(ids) });
+        .then((r) => ({ ids: new Set(r.ids), alike: new Set(r.alike) }))
+        .catch(() => NONE) // the names are still searched
+        .then((found) => {
+          if (!stale) setFound({ q, in: found });
         });
     }, 200);
     return () => {
@@ -294,7 +299,7 @@ function useInMessages(q: string): ReadonlySet<string> | null {
     };
   }, [q]);
   if (!q) return NONE;
-  return found.q === q ? found.ids : null;
+  return found.q === q ? found.in : null;
 }
 
 function ChatList({
@@ -373,10 +378,12 @@ function ChatList({
   const listed = new Set([...loose, ...shown.flatMap((x) => x.items)]);
   const rest = q ? conversations.filter((c) => !listed.has(c)) : [];
   const alike = rest.filter((c) => soundsLike(c.title, q));
-  const inside = rest.filter((c) => inMessages?.has(c.id) && !alike.includes(c));
+  const inside = rest.filter((c) => inMessages?.ids.has(c.id) && !alike.includes(c));
+  const insideAlike = rest.filter((c) => inMessages?.alike.has(c.id) && !alike.includes(c));
   const more = [
     { label: "비슷한 이름", items: alike },
     { label: "대화 내용에 있음", items: inside },
+    { label: "내용에 비슷한 말 있음", items: insideAlike },
   ].filter((x) => x.items.length > 0);
   const colorOf = (c: Conversation) => groups.find((g) => g.id === c.group_id)?.color ?? null;
 
