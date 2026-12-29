@@ -15,8 +15,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { memo, useRef, useState, type DragEvent } from "react";
+import { memo, useEffect, useRef, useState, type DragEvent } from "react";
+import { api } from "../api";
 import { byDate } from "../lib/conversations";
+import { contains, soundsLike } from "../lib/search";
 import { isComposing, useMedia } from "../lib/utils";
 import type { Conversation, Group } from "../types";
 import { FileTree } from "./FileTree";
@@ -269,6 +271,37 @@ function GroupMenu({ group, actions }: { group: Group; actions: SidebarActions }
   );
 }
 
+interface InMessages {
+  ids: ReadonlySet<string>;
+  alike: ReadonlySet<string>;
+}
+
+const NONE: InMessages = { ids: new Set(), alike: new Set() };
+
+/** Conversations with the query, or something like it, in a message; null while they are being looked up. */
+function useInMessages(q: string): InMessages | null {
+  const [found, setFound] = useState({ q: "", in: NONE });
+  useEffect(() => {
+    if (!q) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      api
+        .search(q)
+        .then((r) => ({ ids: new Set(r.ids), alike: new Set(r.alike) }))
+        .catch(() => NONE) // the names are still searched
+        .then((found) => {
+          if (!stale) setFound({ q, in: found });
+        });
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [q]);
+  if (!q) return NONE;
+  return found.q === q ? found.in : null;
+}
+
 function ChatList({
   conversations,
   groups,
@@ -290,8 +323,9 @@ function ChatList({
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const q = query.trim().toLowerCase();
-  const hit = (text: string) => text.toLowerCase().includes(q);
+  const q = query.trim();
+  const hit = (text: string) => contains(text, q);
+  const inMessages = useInMessages(q);
   const dragged = conversations.find((c) => c.id === dragId);
 
   /** A place conversations can be dropped on; "" takes them out of their group. */
@@ -330,7 +364,7 @@ function ChatList({
 
   const shown = groups
     .map((g) => {
-      const whole = !!q && hit(g.name);
+      const whole = !!q && (hit(g.name) || soundsLike(g.name, q));
       const items = conversations.filter((c) => c.group_id === g.id && (whole || hit(c.title)));
       return { g, items, visible: !q || whole || items.length > 0 };
     })
@@ -339,6 +373,19 @@ function ChatList({
   // Counted without the search, so a group never looks empty just because nothing matched.
   const filled = new Set(conversations.map((c) => c.group_id));
   const loose = conversations.filter((c) => !known.has(c.group_id ?? "") && hit(c.title));
+
+  // Looser matches go below the exact ones, each conversation once.
+  const listed = new Set([...loose, ...shown.flatMap((x) => x.items)]);
+  const rest = q ? conversations.filter((c) => !listed.has(c)) : [];
+  const alike = rest.filter((c) => soundsLike(c.title, q));
+  const inside = rest.filter((c) => inMessages?.ids.has(c.id) && !alike.includes(c));
+  const insideAlike = rest.filter((c) => inMessages?.alike.has(c.id) && !alike.includes(c));
+  const more = [
+    { label: "비슷한 이름", items: alike },
+    { label: "대화 내용에 있음", items: inside },
+    { label: "내용에 비슷한 말 있음", items: insideAlike },
+  ].filter((x) => x.items.length > 0);
+  const colorOf = (c: Conversation) => groups.find((g) => g.id === c.group_id)?.color ?? null;
 
   return (
     <div className="side-list">
@@ -397,7 +444,13 @@ function ChatList({
             {d.items.map((c) => row(c, null))}
           </div>
         ))}
-        {loose.length === 0 && !(q && shown.length > 0) && (
+        {more.map((x) => (
+          <div key={x.label}>
+            <h3>{x.label}</h3>
+            {x.items.map((c) => row(c, colorOf(c)))}
+          </div>
+        ))}
+        {loose.length === 0 && !(q && (shown.length > 0 || more.length > 0 || !inMessages)) && (
           <div className="tip pt-5">
             {q
               ? "찾는 대화가 없습니다."

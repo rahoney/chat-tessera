@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import textindex
+
 DB_PATH = Path(os.environ.get("CHAT_DB_PATH", Path(__file__).parent / "chat.db"))
 
 SCHEMA = """
@@ -46,6 +48,12 @@ CREATE TABLE IF NOT EXISTS chat_groups (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+CREATE VIRTUAL TABLE IF NOT EXISTS message_index USING fts5(
+    pairs, sounds, content='', contentless_delete=1, tokenize="ascii tokenchars '_'"
+);
+CREATE TRIGGER IF NOT EXISTS message_index_delete AFTER DELETE ON messages BEGIN
+    DELETE FROM message_index WHERE rowid = old.id;
+END;
 """
 
 
@@ -70,6 +78,7 @@ def init_db() -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)").fetchall()}
         if "group_id" not in cols:
             conn.execute("ALTER TABLE conversations ADD COLUMN group_id TEXT")
+        _index_new_messages(conn)
 
 
 def _row(row: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -97,6 +106,43 @@ def list_conversations() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall()
     return [dict(r) for r in rows]
+
+
+def _index_new_messages(conn: sqlite3.Connection) -> None:
+    """Add the messages written since the last time. Ids only grow, so those are the higher ones."""
+    newest = "SELECT (SELECT max(id) FROM messages), (SELECT max(id) FROM message_index_docsize)"
+    written, indexed = conn.execute(newest).fetchone()
+    if (written or 0) <= (indexed or 0):
+        return
+    conn.execute("BEGIN IMMEDIATE")  # another request may be doing the same
+    indexed = conn.execute(newest).fetchone()[1] or 0
+    rows = conn.execute("SELECT id, content FROM messages WHERE id > ? ORDER BY id", (indexed,))
+    conn.executemany(
+        "INSERT INTO message_index (rowid, pairs, sounds) VALUES (?, ?, ?)",
+        ((r["id"], textindex.pairs(r["content"]), textindex.sounds(r["content"])) for r in rows),
+    )
+    conn.commit()
+
+
+def search_messages(query: str) -> dict[str, list[str]]:
+    """Ids of the conversations with the query in a message (ignoring case and spacing), and of
+    those with a word that sounds like it in the other script. Answered from the index alone."""
+
+    def find(match: str | None) -> list[str]:
+        if match is None:
+            return []
+        rows = conn.execute(
+            "SELECT DISTINCT m.conversation_id AS id FROM message_index i"
+            " JOIN messages m ON m.id = i.rowid WHERE message_index MATCH ?",
+            (match,),
+        )
+        return [r["id"] for r in rows]
+
+    with connect() as conn:
+        _index_new_messages(conn)
+        exact = find(textindex.exact_query(query))
+        alike = [i for i in find(textindex.alike_query(query)) if i not in set(exact)]
+    return {"ids": exact, "alike": alike}
 
 
 def get_conversation(conv_id: str) -> dict[str, Any] | None:
