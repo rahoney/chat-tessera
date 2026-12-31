@@ -1,3 +1,5 @@
+import { splitPath } from "./files";
+
 export interface ActiveMention {
   start: number;
   end: number;
@@ -31,6 +33,32 @@ export function filterPaths(files: string[], query: string, limit = 12): string[
     .filter((x): x is { p: string; rank: number } => x !== null)
     .sort((a, b) => a.rank - b.rank || a.p.length - b.p.length || a.p.localeCompare(b.p));
   return scored.slice(0, limit).map((x) => x.p);
+}
+
+/**
+ * What the @-picker offers: label → path to insert. This conversation's files come first under
+ * their short names, then shared ones, then those of other conversations with their titles.
+ */
+export function mentionChoices(
+  files: string[],
+  chatId: string,
+  titles: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const own = new Map<string, string>();
+  const shared = new Map<string, string>();
+  const others = new Map<string, string>();
+  for (const full of files) {
+    const { chat, path } = splitPath(full);
+    if (chat === chatId) own.set(path, path);
+    else if (chat === null) shared.set(path, path);
+    else {
+      const title = titles.get(chat);
+      if (title === undefined) continue; // not a saved conversation
+      const label = `${title} / ${path}`;
+      others.set(others.has(label) ? `${label} (${chat.slice(0, 6)})` : label, full);
+    }
+  }
+  return new Map([...own, ...[...shared].filter(([label]) => !own.has(label)), ...others]);
 }
 
 export function insertMention(

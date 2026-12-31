@@ -4,7 +4,7 @@ import { api } from "../api";
 import { spliceSpeech } from "../lib/dictation";
 import { draftOf, saveDraft } from "../lib/drafts";
 import { baseName, kindFromPath } from "../lib/files";
-import { filterPaths, findActiveMention, insertMention } from "../lib/mentions";
+import { filterPaths, findActiveMention, insertMention, mentionChoices } from "../lib/mentions";
 import { isComposing } from "../lib/utils";
 import type { Meta, UploadedFile } from "../types";
 import { FileIcon } from "./icons";
@@ -15,6 +15,9 @@ import { useDictation } from "./useDictation";
 export interface ComposerProps {
   /** conversation the unsent text belongs to */
   draftKey: string;
+  /** id of the conversation, also before it is saved: names the folder of its files */
+  chatId: string;
+  titles: ReadonlyMap<string, string>;
   streaming: boolean;
   meta: Meta;
   model: string;
@@ -34,6 +37,8 @@ export interface ComposerProps {
 export const Composer = memo(function Composer({
   dropRef,
   draftKey,
+  chatId,
+  titles,
   streaming,
   meta,
   model,
@@ -97,14 +102,15 @@ export const Composer = memo(function Composer({
   });
 
   const mention = useMemo(() => findActiveMention(text, cursor), [text, cursor]);
+  const choices = useMemo(() => mentionChoices(paths, chatId, titles), [paths, chatId, titles]);
   const matches = useMemo(
-    () => (mention ? filterPaths(paths, mention.query) : []),
-    [mention, paths],
+    () => (mention ? filterPaths([...choices.keys()], mention.query) : []),
+    [mention, choices],
   );
   const picked = matches.length ? Math.min(pickIdx, matches.length - 1) : 0;
-  const insert = (path: string) => {
+  const insert = (label: string) => {
     if (!mention) return;
-    const next = insertMention(text, mention, path);
+    const next = insertMention(text, mention, choices.get(label) ?? label);
     setText(next.text);
     setCursor(next.cursor);
     setPickIdx(0);

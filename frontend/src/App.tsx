@@ -8,7 +8,7 @@ import { Sidebar, type SidebarActions } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
 import { extractArtifacts } from "./lib/artifacts";
 import { draftOf, saveDraft } from "./lib/drafts";
-import { baseName } from "./lib/files";
+import { baseName, chatFolder, newChatId } from "./lib/files";
 import { startModel } from "./lib/models";
 import { timeTool, upsertToolEvent } from "./lib/sse";
 import { store, useMedia, useStable } from "./lib/utils";
@@ -86,6 +86,8 @@ export default function App() {
   /** answers in progress, by conversation key */
   const runs = useRef(new Map<string, AbortController>());
   const selection = useRef(0);
+  /** ids the two unlisted chats will be saved under; files go to those folders already */
+  const [unsaved, setUnsaved] = useState(() => ({ [NEW]: newChatId(), [TEMP]: newChatId() }));
 
   const { key } = view;
   const temp = key === TEMP;
@@ -95,6 +97,8 @@ export default function App() {
     () => conversations.filter((c) => !deleting.has(c.id)),
     [conversations, deleting],
   );
+  const chatId = key === NEW || key === TEMP ? unsaved[key] : key;
+  const titles = useMemo(() => new Map(listed.map((c) => [c.id, c.title])), [listed]);
   const groupOf = (id: string | null | undefined) => groups.find((g) => g.id === id) ?? null;
 
   // ---- loading ----------------------------------------------------------------
@@ -194,8 +198,9 @@ export default function App() {
     }
     if (k === NEW) {
       try {
-        const conv = await api.create(model, effort, view.groupId);
+        const conv = await api.create(unsaved[NEW], model, effort, view.groupId);
         k = conv.id;
+        setUnsaved((u) => ({ ...u, [NEW]: newChatId() }));
         setConversations((list) => [conv, ...list]);
       } catch (e) {
         // Nothing was sent: give the text back.
@@ -253,7 +258,10 @@ export default function App() {
           effort,
           attachments: files,
           ...(k === TEMP
-            ? { history: before.map(({ role, content }) => ({ role, content })) }
+            ? {
+                id: unsaved[TEMP],
+                history: before.map(({ role, content }) => ({ role, content })),
+              }
             : { replace_from: replaceFrom, keep_copy: keepCopy }),
         },
         {
@@ -335,24 +343,29 @@ export default function App() {
   const keepTemp = async (): Promise<string | null> => {
     let id: string | null = null;
     await attempt(async () => {
-      id = (await api.importChat(model, effort, threads[TEMP] ?? NONE)).id;
+      id = (await api.importChat(unsaved[TEMP], model, effort, threads[TEMP] ?? NONE)).id;
     });
     if (!id) return null;
-    dropTemp();
+    clearTemp();
     await refreshList();
     return id;
   };
-  const dropTemp = () => {
+  const clearTemp = () => {
     stop(TEMP);
     saveDraft(TEMP, { text: "", files: [] });
     setThreads((all) => ({ ...all, [TEMP]: [] }));
+    setUnsaved((u) => ({ ...u, [TEMP]: newChatId() }));
+  };
+  const dropTemp = () => {
+    clearTemp();
+    void attempt(() => api.removeUnsaved(unsaved[TEMP])).then(bumpFiles);
   };
   /** A temporary chat is gone once left, so ask first. */
   const leave = async (): Promise<boolean> => {
     if (!temp || !messages.length) return true;
     const choice = await ask(
       "임시 채팅을 끝낼까요?",
-      "나가면 이 대화는 완전히 사라지며 되살릴 수 없습니다.",
+      "나가면 이 대화와 여기서 만들거나 첨부한 파일이 완전히 사라지며 되살릴 수 없습니다.",
       [
         { value: "drop", label: "끝내기", variant: "bad" },
         { value: "stay", label: "계속하기", variant: "line" },
@@ -378,8 +391,22 @@ export default function App() {
     const next = temp ? NEW : TEMP;
     saveDraft(next, draftOf(key));
     saveDraft(key, { text: "", files: [] });
+    setUnsaved((u) => ({ [NEW]: u[TEMP], [TEMP]: u[NEW] })); // attached files are in the folder
     show(next);
   };
+
+  // Neither of them survives the page, so their files need not either.
+  const forgetUnsaved = useStable((e: PageTransitionEvent) => {
+    if (e.persisted) return;
+    const used = (k: string) => (threads[k]?.length ?? 0) > 0 || draftOf(k).files.length > 0;
+    for (const k of [NEW, TEMP] as const) {
+      if (used(k)) void api.removeUnsaved(unsaved[k]).catch(() => {});
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("pagehide", forgetUnsaved);
+    return () => window.removeEventListener("pagehide", forgetUnsaved);
+  }, [forgetUnsaved]);
 
   useEffect(() => {
     if (!temp || !messages.length) return;
@@ -420,7 +447,23 @@ export default function App() {
     if (await attempt(() => api.patch(c.id, { title }))) await refreshList();
   };
   /** Hidden at once, deleted for good when the undo message goes away. */
-  const removeConv = (c: Conversation) => {
+  const removeConv = async (c: Conversation) => {
+    let count = 0;
+    const known = await attempt(async () => {
+      count = (await api.fileTree(chatFolder(c.id))).files.length;
+    });
+    if (!known) return;
+    if (count) {
+      const choice = await ask(
+        "대화를 삭제할까요?",
+        `이 대화에서 만들거나 첨부한 파일 ${count}개도 함께 삭제됩니다.`,
+        [
+          { value: "stay", label: "취소", variant: "line" },
+          { value: "delete", label: "모두 삭제", variant: "bad" },
+        ],
+      );
+      if (choice !== "delete") return;
+    }
     const mark = (on: boolean) =>
       setDeleting((prev) => {
         const next = new Set(prev);
@@ -431,13 +474,16 @@ export default function App() {
     stop(c.id);
     if (c.id === key) show(NEW);
     mark(true);
-    toast("대화를 삭제했습니다", {
+    toast(count ? `대화와 파일 ${count}개를 삭제했습니다` : "대화를 삭제했습니다", {
       action: "되돌리기",
       onAction: () => mark(false),
       onClose: () =>
         void api
           .remove(c.id)
-          .then(() => setConversations((l) => l.filter((x) => x.id !== c.id)))
+          .then(() => {
+            setConversations((l) => l.filter((x) => x.id !== c.id));
+            bumpFiles();
+          })
           .catch((e: unknown) => {
             mark(false);
             toast(`삭제하지 못했습니다. ${errorMessage(e)}`);
@@ -573,7 +619,7 @@ export default function App() {
   const upload = useStable(async (files: File[]): Promise<UploadedFile[]> => {
     let uploaded: UploadedFile[] = [];
     await attempt(async () => {
-      uploaded = await api.upload(files);
+      uploaded = await api.upload(files, chatFolder(chatId));
       bumpFiles();
     });
     return uploaded;
@@ -613,7 +659,7 @@ export default function App() {
           });
         },
         onRename: (c, title) => void rename(c, title),
-        onDelete: removeConv,
+        onDelete: (c) => void removeConv(c),
         onMove: (id, groupId) => void move(id, groupId),
         onEditGroup: (group) => setGroupForm({ group }),
         onNewGroup: (moving) => setGroupForm({ group: null, moving }),
@@ -658,6 +704,8 @@ export default function App() {
         conversations={listed}
         groups={groups}
         activeId={key}
+        chatId={chatId}
+        titles={titles}
         running={running}
         openGroups={openGroups}
         onToggleGroup={toggleGroup}
@@ -669,6 +717,8 @@ export default function App() {
       <ChatView
         session={view.session}
         draftKey={key}
+        chatId={chatId}
+        titles={titles}
         title={temp ? "임시 채팅" : (active?.title ?? "새 대화")}
         group={groupOf(key === NEW ? view.groupId : active?.group_id)}
         temp={temp}

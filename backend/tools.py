@@ -7,20 +7,25 @@ import json
 from pathlib import Path
 from typing import Any
 
+import db
 import search as search_mod
 import webfetch
 import workspace as ws
 
 MAX_RESULT_CHARS = 40000
 DEFAULT_READ_CHARS = 20000
+MAX_OTHER_FILES = 200
 
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "list_files",
-        "description": "List files and folders in a workspace directory (path relative to workspace root, '.' for root).",
+        "description": "List files and folders of this chat (path '.' for all). scope='shared' lists files shared by all chats, scope='others' the files of other chats with their chat titles; use these two only when the user refers to such a file.",
         "parameters": {
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "Directory, default '.'"}},
+            "properties": {
+                "path": {"type": "string", "description": "Directory, default '.'"},
+                "scope": {"type": "string", "enum": ["chat", "shared", "others"]},
+            },
         },
     },
     {
@@ -38,7 +43,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "write_file",
-        "description": "Create a text file in the workspace (parent folders are created). To replace an existing file set overwrite=true; a .bak backup is made automatically. Use this whenever the user asks to create/save a file.",
+        "description": "Create a text file in this chat's folder (parent folders are created). To replace an existing file set overwrite=true; a .bak backup is made automatically. Use this whenever the user asks to create/save a file.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -129,13 +134,43 @@ def _read_text(path: Path) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def list_files(path: str = ".") -> dict[str, Any]:
-    target = ws.resolve(path or ".")
-    return {"ok": True, "path": ws.rel(target), "entries": ws.list_dir(target)}
+def _other_files() -> dict[str, Any]:
+    own = ws.home()
+    entries: list[dict[str, str]] = []
+    for conv in db.list_conversations():
+        folder = ws.chat_dir(conv["id"])
+        if folder == own or not folder.is_dir():
+            continue
+        room = MAX_OTHER_FILES - len(entries)
+        found = ws.walk_files(limit=room + 1, start=folder)
+        entries += [{"chat": conv["title"], "path": p} for p in found[:room]]
+        if len(found) > room:
+            return {"ok": True, "entries": entries, "truncated": True}
+    return {"ok": True, "entries": entries}
+
+
+def list_files(path: str = ".", scope: str = "chat") -> dict[str, Any]:
+    own = ws.home()
+    if own is not None and scope == "others":
+        return _other_files()
+    if own is None or scope == "shared":
+        target = ws.resolve(path)
+    elif ws.resolve(path) == ws.root():
+        target = own
+    else:
+        target = ws.locate(path)
+    if target == own and not target.is_dir():  # made with its first file
+        return {"ok": True, "path": ".", "entries": []}
+    entries = ws.list_dir(target)
+    if own is not None:
+        if target == ws.root():
+            entries = [e for e in entries if e["path"] != ws.CHATS]
+        entries = [{**e, "path": ws.shown(ws.resolve(str(e["path"])))} for e in entries]
+    return {"ok": True, "path": ws.shown(target), "entries": entries}
 
 
 def read_file(path: str, start: int = 0, max_chars: int = DEFAULT_READ_CHARS) -> dict[str, Any]:
-    target = ws.resolve(path, allow_root=False)
+    target = ws.locate(path)
     if not target.is_file():
         raise ws.WorkspaceError(f"file not found: {path}")
     text = _read_text(target)
@@ -145,7 +180,7 @@ def read_file(path: str, start: int = 0, max_chars: int = DEFAULT_READ_CHARS) ->
     end = start + len(chunk)
     return {
         "ok": True,
-        "path": ws.rel(target),
+        "path": ws.shown(target),
         "content": chunk,
         "total_chars": len(text),
         "truncated": end < len(text),
@@ -171,7 +206,7 @@ def _atomic_write(target: Path, content: str) -> None:
 
 
 def write_file(path: str, content: str, overwrite: bool = False) -> dict[str, Any]:
-    target = ws.resolve(path, allow_root=False)
+    target = ws.locate_for_write(path, existing=overwrite)
     _check_writable(target)
     existed = target.exists()
     if existed and target.is_dir():
@@ -184,15 +219,15 @@ def write_file(path: str, content: str, overwrite: bool = False) -> dict[str, An
     _atomic_write(target, content)
     return {
         "ok": True,
-        "path": ws.rel(target),
+        "path": ws.shown(target),
         "action": "edited" if existed else "created",
         "bytes": len(content.encode("utf-8")),
-        "backup": ws.rel(bak) if bak else None,
+        "backup": ws.shown(bak) if bak else None,
     }
 
 
 def edit_file(path: str, old_text: str, new_text: str) -> dict[str, Any]:
-    target = ws.resolve(path, allow_root=False)
+    target = ws.locate_for_write(path, existing=True)
     _check_writable(target)
     if not target.is_file():
         raise ws.WorkspaceError(f"file not found: {path}")
@@ -208,9 +243,9 @@ def edit_file(path: str, old_text: str, new_text: str) -> dict[str, Any]:
     _atomic_write(target, text.replace(old_text, new_text, 1))
     return {
         "ok": True,
-        "path": ws.rel(target),
+        "path": ws.shown(target),
         "action": "edited",
-        "backup": ws.rel(bak) if bak else None,
+        "backup": ws.shown(bak) if bak else None,
     }
 
 
@@ -219,7 +254,7 @@ def edit_file(path: str, old_text: str, new_text: str) -> dict[str, Any]:
 
 def _dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "list_files":
-        return list_files(str(args.get("path") or "."))
+        return list_files(str(args.get("path") or "."), str(args.get("scope") or "chat"))
     if name == "read_file":
         return read_file(
             str(args["path"]),

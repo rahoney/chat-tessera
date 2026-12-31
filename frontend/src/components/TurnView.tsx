@@ -1,7 +1,7 @@
 import { Check, ChevronRight, Copy, Pencil, RotateCcw } from "lucide-react";
 import { Fragment, memo, useEffect, useMemo, useState } from "react";
 import { isStaticHtml, parseSegments } from "../lib/artifacts";
-import { baseName, kindFromPath } from "../lib/files";
+import { baseName, kindFromPath, splitPath } from "../lib/files";
 import { formatMetrics } from "../lib/metrics";
 import { answerState, errorText, summarizeTools, toolLabel } from "../lib/turns";
 import { isComposing } from "../lib/utils";
@@ -206,7 +206,7 @@ function Answer({
             key={f.path}
             kind={kindFromPath(f.path)}
             name={baseName(f.path)}
-            title={f.path}
+            title={splitPath(f.path).path}
             note={f.action === "created" ? "새로 저장한 파일" : "수정한 파일"}
             active={activePath === f.path}
             onOpen={() => onOpenFile(f.path)}
@@ -360,7 +360,7 @@ export const TurnView = memo(function TurnView({
                   key={a.path}
                   type="button"
                   className="file"
-                  title={a.path}
+                  title={splitPath(a.path).path}
                   onClick={() => onOpenFile(a.path)}
                 >
                   <FileIcon kind={kindFromPath(a.path)} />
