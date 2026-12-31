@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fileRawUrl } from "../api";
 import { MIME, withOwnBase } from "../lib/artifacts";
+import { splitPath } from "../lib/files";
 import type { ArtifactKind, ViewerItem } from "../types";
 import { CsvTable } from "./CsvTable";
 import { toast } from "./Feedback";
@@ -118,7 +119,7 @@ export default function ViewerPanel({
     URL.revokeObjectURL(url);
   };
 
-  const fullName = item.source === "workspace" ? item.path : item.filename;
+  const fullName = item.source === "workspace" ? splitPath(item.path).path : item.filename;
   const note =
     item.source === "artifact"
       ? item.complete

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
 import re
@@ -32,6 +33,7 @@ _MENTION_RE = re.compile(r"(?:^|[\s(\"'`])@?([A-Za-z0-9가-힣_.\-/]+\.[A-Za-z0-
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     db.init_db()
     ws.root()
+    await asyncio.to_thread(ws.clean_up)
     yield
 
 
@@ -44,7 +46,12 @@ app.add_middleware(
 )
 
 
+# The browser picks the id of a new chat, so that files can go to its folder before it is saved.
+ChatId = Annotated[str, Field(pattern=f"^{ws.CHAT_ID}$")]
+
+
 class NewConversation(BaseModel):
+    id: ChatId | None = None
     model: str = llm.DEFAULT_MODEL
     effort: str = llm.DEFAULT_EFFORT
     group_id: str | None = None
@@ -76,6 +83,7 @@ class HistoryMessage(BaseModel):
 class TempChatRequest(BaseModel):
     """A chat that is never written to the database: the browser sends the history along."""
 
+    id: ChatId | None = None  # names the folder for its files
     content: str = Field(min_length=1, max_length=100_000)
     model: str
     effort: str
@@ -84,6 +92,7 @@ class TempChatRequest(BaseModel):
 
 
 class ImportRequest(BaseModel):
+    id: ChatId | None = None
     model: str
     effort: str
     messages: list[HistoryMessage] = Field(min_length=1, max_length=2000)
@@ -115,6 +124,11 @@ def _require(conv_id: str) -> dict[str, Any]:
     return conv
 
 
+def _check_unsaved(chat_id: str | None) -> None:
+    if chat_id is not None and db.get_conversation(chat_id) is not None:
+        raise HTTPException(409, "conversation already exists")
+
+
 def _resolve_mentions(
     content: str, attachments: list[str]
 ) -> tuple[list[str], list[str], list[str]]:
@@ -123,7 +137,7 @@ def _resolve_mentions(
     seen: set[str] = set()
     for raw in attachments:
         try:
-            target = ws.resolve(raw, allow_root=False)
+            target = ws.locate(raw)
         except ws.WorkspaceError as exc:
             raise HTTPException(400, str(exc)) from exc
         if not target.is_file():
@@ -137,7 +151,7 @@ def _resolve_mentions(
     for m in _MENTION_RE.finditer(content):
         cand = m.group(1)
         try:
-            target = ws.resolve(cand, allow_root=False)
+            target = ws.locate(cand)
         except ws.WorkspaceError:
             continue
         if target.exists():
@@ -260,14 +274,20 @@ def list_conversations() -> list[dict[str, Any]]:
 def create_conversation(body: NewConversation) -> dict[str, Any]:
     _validate(body.model, body.effort)
     _check_group(body.group_id)
-    return db.create_conversation(body.model, body.effort, group_id=body.group_id)
+    _check_unsaved(body.id)
+    conv = db.create_conversation(body.model, body.effort, group_id=body.group_id, conv_id=body.id)
+    ws.mark_saved(conv["id"])
+    return conv
 
 
 @app.post("/api/conversations/import", status_code=201)
 def import_conversation(body: ImportRequest) -> dict[str, Any]:
     """Keep a temporary chat after all."""
     _validate(body.model, body.effort)
-    conv = db.create_conversation(body.model, body.effort, _title(body.messages[0].content))
+    _check_unsaved(body.id)
+    title = _title(body.messages[0].content)
+    conv = db.create_conversation(body.model, body.effort, title, conv_id=body.id)
+    ws.mark_saved(conv["id"])
     for m in body.messages:
         db.add_message(conv["id"], m.role, m.content, events=m.events)
     return conv
@@ -325,8 +345,27 @@ def patch_conversation(conv_id: str, body: PatchConversation) -> dict[str, Any]:
 
 @app.delete("/api/conversations/{conv_id}", status_code=204)
 def delete_conversation(conv_id: str) -> None:
-    if not db.delete_conversation(conv_id):
-        raise HTTPException(404, "conversation not found")
+    """Delete a conversation together with the files in its folder."""
+    _require(conv_id)
+    trash = _trash_or_500(conv_id)
+    db.delete_conversation(conv_id)
+    ws.empty_trash(trash)
+
+
+@app.delete("/api/unsaved/{chat_id}", status_code=204)
+def delete_unsaved(chat_id: str) -> None:
+    """Drop the files of a chat that was never saved."""
+    _check_unsaved(chat_id)
+    ws.empty_trash(_trash_or_500(chat_id))
+
+
+def _trash_or_500(chat_id: str) -> Path | None:
+    try:
+        return ws.trash_chat(chat_id)
+    except ws.WorkspaceError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:  # e.g. a file is open in another program on Windows
+        raise HTTPException(500, f"파일을 지울 수 없습니다: {exc}") from exc
 
 
 def _sse(payload: dict[str, Any]) -> str:
@@ -421,6 +460,7 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
     model_id = body.model or conv["model"]
     effort = body.effort or conv["effort"]
     spec = _spec_or_400(model_id)
+    ws.enter_chat(conv_id)
     explicit_att, referenced, images = _resolve_mentions(body.content, body.attachments)
 
     before = db.get_messages(conv_id)
@@ -433,7 +473,13 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
         if target is None or target["role"] != "user":
             raise HTTPException(404, "message not found")
         if body.keep_copy:
-            db.copy_conversation(conv_id, f"{conv['title']} (수정 전)"[:200])
+            copy_id = db.copy_conversation(conv_id, f"{conv['title']} (수정 전)"[:200])
+            try:
+                await asyncio.to_thread(ws.copy_chat, conv_id, copy_id)
+            except OSError as exc:  # keep the question rather than lose the only good copy
+                db.delete_conversation(copy_id)
+                ws.remove_chat(copy_id)
+                raise HTTPException(500, f"파일 사본을 만들지 못했습니다: {exc}") from exc
         db.delete_messages_from(conv_id, body.replace_from)
         kept = [m for m in before if m["id"] < body.replace_from]
 
@@ -452,6 +498,8 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
         # The conversation or this question may have been removed while answering.
         if any(m["id"] == user_id for m in db.get_messages(conv_id)):
             db.add_message(conv_id, "assistant", text, events=events)
+        elif db.get_conversation(conv_id) is None:
+            ws.remove_chat(conv_id)  # a tool may have written after the deletion
 
     run = llm.run_agent(spec, effort, history, referenced, images, **extra)
     return _stream(run, save, {"user_id": user_id})
@@ -461,10 +509,18 @@ async def chat(conv_id: str, body: ChatRequest) -> StreamingResponse:
 async def temp_chat(body: TempChatRequest) -> StreamingResponse:
     _validate(body.model, body.effort)
     spec = _spec_or_400(body.model)
+    _check_unsaved(body.id)
+    ws.enter_chat(body.id)
     _, referenced, images = _resolve_mentions(body.content, body.attachments)
     history = _history([m.model_dump() for m in body.history])
     history.append({"role": "user", "content": body.content})
-    return _stream(llm.run_agent(spec, body.effort, history, referenced, images), None)
+
+    def mark(_text: str, _events: list[dict[str, Any]]) -> None:
+        # Kept as a conversation meanwhile, or not: only the latter may be cleaned up.
+        if body.id and db.get_conversation(body.id) is None:
+            ws.mark_unsaved(body.id)
+
+    return _stream(llm.run_agent(spec, body.effort, history, referenced, images), mark)
 
 
 # ---- workspace files API ----------------------------------------------------
@@ -477,17 +533,25 @@ def _resolve_or_400(path: str, *, allow_root: bool = True) -> Path:
         raise HTTPException(400, str(exc)) from exc
 
 
+def _chat_of(folder: Path) -> str | None:
+    """The id, when ``folder`` is the folder of a chat."""
+    is_chat = folder.parent == ws.root() / ws.CHATS and re.fullmatch(ws.CHAT_ID, folder.name)
+    return folder.name if is_chat else None
+
+
 @app.get("/api/files")
 def list_files_api(path: str = Query(default=".")) -> dict[str, Any]:
     target = _resolve_or_400(path)
+    if _chat_of(target) and not target.exists():  # made with its first file
+        return {"path": ws.rel(target), "entries": []}
     if not target.is_dir():
         raise HTTPException(404, "directory not found")
     return {"path": ws.rel(target), "entries": ws.list_dir(target)}
 
 
 @app.get("/api/files/tree")
-def files_tree_api() -> dict[str, Any]:
-    return {"files": ws.walk_files()}
+def files_tree_api(path: str = Query(default=".")) -> dict[str, Any]:
+    return {"files": ws.walk_files(start=_resolve_or_400(path))}
 
 
 @app.get("/api/files/content")
@@ -539,6 +603,11 @@ async def upload_files_api(
     dir: Annotated[str, Form()] = ".",
 ) -> dict[str, Any]:
     dest_dir = _resolve_or_400(dir)
+    chat_id = _chat_of(dest_dir)
+    if chat_id and db.get_conversation(chat_id) is None:
+        ws.mark_unsaved(chat_id, create=True)
+    elif chat_id:
+        dest_dir.mkdir(parents=True, exist_ok=True)
     if not dest_dir.is_dir():
         raise HTTPException(400, "target directory does not exist")
     uploaded: list[dict[str, Any]] = []

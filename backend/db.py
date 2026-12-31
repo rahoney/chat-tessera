@@ -86,10 +86,14 @@ def _row(row: sqlite3.Row | None) -> dict[str, Any] | None:
 
 
 def create_conversation(
-    model: str, effort: str, title: str = "새 대화", group_id: str | None = None
+    model: str,
+    effort: str,
+    title: str = "새 대화",
+    group_id: str | None = None,
+    conv_id: str | None = None,
 ) -> dict[str, Any]:
     now = time.time()
-    conv_id = uuid.uuid4().hex
+    conv_id = conv_id or uuid.uuid4().hex
     with connect() as conn:
         conn.execute(
             "INSERT INTO conversations (id, title, model, effort, created_at, updated_at, group_id)"
@@ -206,9 +210,10 @@ def copy_conversation(conv_id: str, title: str) -> str:
         )
         conn.execute(
             "INSERT INTO messages (conversation_id, role, content, events, created_at)"
-            " SELECT ?, role, content, events, created_at"
+            " SELECT ?, role, content, REPLACE(events, ?, ?), created_at"
             " FROM messages WHERE conversation_id = ? ORDER BY id",
-            (new_id, conv_id),
+            # the copy gets its own files, see workspace.copy_chat
+            (new_id, f'"chats/{conv_id}/', f'"chats/{new_id}/', conv_id),
         )
     return new_id
 

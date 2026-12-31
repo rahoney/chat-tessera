@@ -468,6 +468,8 @@ export const Sidebar = memo(function Sidebar({
   conversations,
   groups,
   activeId,
+  chatId,
+  titles,
   running,
   openGroups,
   onToggleGroup,
@@ -478,6 +480,9 @@ export const Sidebar = memo(function Sidebar({
   conversations: Conversation[];
   groups: Group[];
   activeId: string | null;
+  /** like activeId, but also set before the conversation is saved */
+  chatId: string;
+  titles: ReadonlyMap<string, string>;
   /** conversations that are being answered right now */
   running: ReadonlySet<string>;
   openGroups: ReadonlySet<string>;
@@ -508,6 +513,9 @@ export const Sidebar = memo(function Sidebar({
       </div>
       {files ? (
         <FileTree
+          key={chatId}
+          chatId={chatId}
+          titles={titles}
           activePath={activeFilePath}
           refreshKey={fileRefreshKey}
           onOpenFile={actions.onOpenFile}

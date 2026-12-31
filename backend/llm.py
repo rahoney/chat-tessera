@@ -134,9 +134,14 @@ async def list_local_models(
 BASE_PROMPT = """You are a helpful assistant with tools. Reply in the user's language (Korean by default).
 Use Markdown.
 
-Workspace: you can read, create and edit files in the user's `workspace/` folder using the file tools
-(list_files, read_file, write_file, edit_file). All paths are relative to the workspace root
-(e.g. `reports/q3.csv`); absolute paths and `..` are rejected. Rules:
+Workspace: this chat has its own folder, where you can read, create and edit files using the file tools
+(list_files, read_file, write_file, edit_file). Paths are relative to it (e.g. `reports/q3.csv`);
+absolute paths and `..` are rejected. Rules:
+- Open or list files only when the request is about them or cannot be done without them; never for a
+  greeting, a test message or a request that stands on its own.
+- Other files exist: `workspace/...` are shared by all chats, `chats/<id>/...` belong to another chat
+  and are read-only (to change one, save a copy here). When the user refers to a file that is not in
+  this chat, find it with list_files scope='shared' or scope='others'; otherwise leave them alone.
 - When the user asks you to create or save a file, call write_file (do not paste the whole file into
   the chat; just say briefly what you saved and where).
 - Before editing an existing file, read it first. Prefer edit_file for small changes; use write_file
@@ -215,15 +220,18 @@ def build_system_prompt(
     if instructions:
         parts.append(f"Instructions the user set for this group of chats:\n{instructions}")
     try:
-        entries = ws.list_dir(ws.root())
+        folder = ws.home() or ws.root()
+        entries = ws.list_dir(folder) if folder.is_dir() else []
     except ws.WorkspaceError:
         entries = []
-    shown = [f"{e['path']}{'/' if e['is_dir'] else ''}" for e in entries[:50]]
-    parts.append("Workspace root contents:\n" + ("\n".join(shown) if shown else "(empty)"))
+    shown = [f"{e['name']}{'/' if e['is_dir'] else ''}" for e in entries[:50]]
+    parts.append("Files in this chat:\n" + ("\n".join(shown) if shown else "(empty)"))
     if len(entries) > 50:
         parts.append(f"... and {len(entries) - 50} more (use list_files).")
     if attached:
-        parts.append("Attached/mentioned files:\n" + "\n".join(attached))
+        parts.append(
+            "Attached/mentioned files:\n" + "\n".join(ws.shown(ws.resolve(p)) for p in attached)
+        )
     if vision_unsupported:
         parts.append(NO_VISION_NOTE)
     if tools_unsupported:
@@ -402,7 +410,8 @@ async def _execute(call_id: str, name: str, args_text: str) -> AsyncIterator[Eve
     detail = "" if ok else str(result.get("error", ""))[:300]
     yield _tool_event(call_id, name, args_text, "ok" if ok else "error", detail)
     if ok and name in {"write_file", "edit_file"}:
-        yield {"type": "file", "path": result["path"], "action": result["action"]}
+        path = ws.rel(ws.locate(result["path"]))
+        yield {"type": "file", "path": path, "action": result["action"]}
     yield {"type": "_result", "result": result}
 
 

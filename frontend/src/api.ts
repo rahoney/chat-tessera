@@ -67,11 +67,11 @@ export const api = {
     fetch(`/api/conversations/search?${new URLSearchParams({ q }).toString()}`).then(
       json<{ ids: string[]; alike: string[] }>,
     ),
-  create: (model: string, effort: string, group_id: string | null = null) =>
+  create: (id: string, model: string, effort: string, group_id: string | null = null) =>
     fetch("/api/conversations", {
       method: "POST",
       headers: JSON_HEADERS,
-      body: JSON.stringify({ model, effort, group_id }),
+      body: JSON.stringify({ id, model, effort, group_id }),
     }).then(json<Conversation>),
   get: (id: string) =>
     fetch(`/api/conversations/${id}`).then(json<Conversation & { messages: Message[] }>),
@@ -89,7 +89,12 @@ export const api = {
     fetch(`/api/files?${new URLSearchParams({ path }).toString()}`).then(
       json<{ path: string; entries: FileEntry[] }>,
     ),
-  fileTree: () => fetch("/api/files/tree").then(json<{ files: string[] }>),
+  fileTree: (path = ".") =>
+    fetch(`/api/files/tree?${new URLSearchParams({ path }).toString()}`).then(
+      json<{ files: string[] }>,
+    ),
+  /** drop the files of a chat that was never saved */
+  removeUnsaved: (id: string) => remove(`/api/unsaved/${id}`),
   fileContent: (path: string) =>
     fetch(`/api/files/content?${new URLSearchParams({ path }).toString()}`).then(
       json<FileContentResponse>,
@@ -123,13 +128,13 @@ export const api = {
       body: JSON.stringify(group),
     }).then(json<Group>),
   removeGroup: (id: string) => remove(`/api/groups/${id}`),
-  importChat: (model: string, effort: string, messages: Message[]) =>
+  importChat: (id: string, model: string, effort: string, messages: Message[]) =>
     fetch("/api/conversations/import", {
       method: "POST",
       headers: JSON_HEADERS,
-      body: JSON.stringify({ model, effort, messages }),
+      body: JSON.stringify({ id, model, effort, messages }),
     }).then(json<Conversation>),
-  upload: async (files: FileList | File[], dir = "."): Promise<UploadedFile[]> => {
+  upload: async (files: FileList | File[], dir: string): Promise<UploadedFile[]> => {
     const form = new FormData();
     form.append("dir", dir);
     for (const f of Array.from(files)) form.append("files", f);
@@ -157,7 +162,8 @@ export interface ChatBody {
   attachments: string[];
   replace_from?: number;
   keep_copy?: boolean;
-  /** temporary chats only: the server does not keep them */
+  /** temporary chats only: the server does not keep them; `id` names the folder for files */
+  id?: string;
   history?: Pick<Message, "role" | "content">[];
 }
 
